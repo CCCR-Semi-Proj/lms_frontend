@@ -1,0 +1,215 @@
+import { clsx } from 'clsx'
+import { Loader2 } from 'lucide-react'
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import { errorMessage } from '@/lib/query'
+
+export const cn = clsx
+
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success'
+const variants: Record<Variant, string> = {
+  primary: 'bg-brand-600 text-white hover:bg-brand-700 disabled:bg-brand-600/50',
+  secondary: 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 disabled:text-slate-400',
+  ghost: 'text-slate-600 hover:bg-slate-100',
+  danger: 'bg-rose-600 text-white hover:bg-rose-700 disabled:bg-rose-600/50',
+  success: 'bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-emerald-600/50',
+}
+
+export function Button({
+  variant = 'primary',
+  size = 'md',
+  loading,
+  className,
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md'; loading?: boolean }) {
+  return (
+    <button
+      className={cn(
+        'inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-colors disabled:cursor-not-allowed',
+        size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-2 text-sm',
+        variants[variant],
+        className,
+      )}
+      disabled={loading || rest.disabled}
+      {...rest}
+    >
+      {loading && <Loader2 className="size-4 animate-spin" />}
+      {children}
+    </button>
+  )
+}
+
+export function Card({ title, actions, children, className, bodyClassName }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string }) {
+  return (
+    <section className={cn('rounded-xl border border-slate-200 bg-white shadow-sm', className)}>
+      {(title || actions) && (
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
+          <div className="flex items-center gap-2">{actions}</div>
+        </header>
+      )}
+      <div className={cn('p-4', bodyClassName)}>{children}</div>
+    </section>
+  )
+}
+
+type Tone = 'gray' | 'blue' | 'green' | 'amber' | 'red' | 'violet'
+const tones: Record<Tone, string> = {
+  gray: 'bg-slate-100 text-slate-600 ring-slate-200',
+  blue: 'bg-blue-50 text-blue-700 ring-blue-200',
+  green: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  amber: 'bg-amber-50 text-amber-800 ring-amber-200',
+  red: 'bg-rose-50 text-rose-700 ring-rose-200',
+  violet: 'bg-violet-50 text-violet-700 ring-violet-200',
+}
+export function Badge({ tone = 'gray', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
+  return <span className={cn('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset', tones[tone], className)}>{children}</span>
+}
+
+const field = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50'
+export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cn(field, p.className)} />
+export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cn(field, 'resize-y', p.className)} />
+export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cn(field, 'pr-8', p.className)} />
+
+export function Label({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
+  return (
+    <label className="mb-1 block text-xs font-medium text-slate-600">
+      {children} {hint && <span className="font-normal text-slate-400">{hint}</span>}
+    </label>
+  )
+}
+
+export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { value: T; label: ReactNode }[] }) {
+  return (
+    <div className="flex gap-1 border-b border-slate-200">
+      {items.map((it) => (
+        <button
+          key={it.value}
+          onClick={() => onChange(it.value)}
+          className={cn(
+            '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+            value === it.value ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700',
+          )}
+        >
+          {it.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Spinner({ label = '불러오는 중…' }: { label?: string }) {
+  return (
+    <div className="flex items-center gap-2 p-6 text-sm text-slate-500">
+      <Loader2 className="size-4 animate-spin" /> {label}
+    </div>
+  )
+}
+
+export function ErrorBox({ error, className }: { error: unknown; className?: string }) {
+  if (!error) return null
+  return <div className={cn('rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700', className)}>{errorMessage(error)}</div>
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-400">{children}</div>
+}
+
+export function PageHeader({ title, desc, actions }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900">{title}</h1>
+        {desc && <p className="mt-1 text-sm text-slate-500">{desc}</p>}
+      </div>
+      {actions && <div className="flex items-center gap-2">{actions}</div>}
+    </div>
+  )
+}
+
+export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'red' | 'green' }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className={cn('mt-1 text-2xl font-bold', tone === 'red' ? 'text-rose-600' : tone === 'green' ? 'text-emerald-600' : 'text-slate-900')}>{value}</div>
+      {sub && <div className="mt-0.5 text-xs text-slate-400">{sub}</div>}
+    </div>
+  )
+}
+
+/** 추적 식별자 표시 (request_id, thread_id, approval_id …) */
+export function Ids({ ids }: { ids: Record<string, string | undefined> }) {
+  const entries = Object.entries(ids).filter(([, v]) => v)
+  if (!entries.length) return null
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-400">
+      {entries.map(([k, v]) => (
+        <span key={k} title={v}>
+          {k}=<span className="text-slate-500">{v}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+export function ProgressBar({ value, tone = 'brand' }: { value: number; tone?: 'brand' | 'green' | 'amber' | 'red' }) {
+  const color = { brand: 'bg-brand-500', green: 'bg-emerald-500', amber: 'bg-amber-500', red: 'bg-rose-500' }[tone]
+  return (
+    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+      <div className={cn('h-full rounded-full transition-all', color)} style={{ width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }} />
+    </div>
+  )
+}
+
+export function Table({ head, children }: { head: ReactNode[]; children: ReactNode }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 text-xs text-slate-500">
+            {head.map((h, i) => (
+              <th key={i} className="whitespace-nowrap px-3 py-2 font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">{children}</tbody>
+      </table>
+    </div>
+  )
+}
+export const Td = ({ children, className }: { children?: ReactNode; className?: string }) => <td className={cn('px-3 py-2 align-top', className)}>{children}</td>
+
+export function Modal({ open, onClose, title, children, width = 'max-w-lg' }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; width?: string }) {
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+      <div className={cn('w-full rounded-xl bg-white shadow-xl', width)} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+          <h3 className="font-semibold">{title}</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+            ✕
+          </button>
+        </div>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+/** 간단한 마크다운 렌더 (## 소제목, - 목록, 1. 목록, 문단) */
+export function Prose({ text }: { text: string }) {
+  const blocks = text.split('\n')
+  return (
+    <div className="space-y-2 text-[15px] leading-7 text-slate-700">
+      {blocks.map((line, i) => {
+        if (line.startsWith('## ')) return <h4 key={i} className="pt-2 text-base font-semibold text-slate-900">{line.slice(3)}</h4>
+        if (line.startsWith('- ')) return <div key={i} className="flex gap-2 pl-1"><span className="text-brand-500">•</span><span>{line.slice(2)}</span></div>
+        if (/^\d+\. /.test(line)) return <div key={i} className="pl-1">{line}</div>
+        if (!line.trim()) return null
+        return <p key={i}>{line}</p>
+      })}
+    </div>
+  )
+}

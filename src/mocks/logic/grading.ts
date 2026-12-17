@@ -1,0 +1,87 @@
+/**
+ * 목 채점기. 실제로는 LangGraph의 채점 노드(LLM)가 같은 채점 기준으로 채점한다.
+ * 최초 채점은 핵심 용어 위주(엄격), 이의신청 재평가는 같은 기준을 풀어쓴 표현까지 확인(관대)해
+ * "AI가 용어 차이로 점수를 누락 → 재평가로 근거를 찾음" 흐름을 재현한다.
+ */
+import type { AiReviewItem, EssayQuestion, GradedItem } from '@/api/types'
+import { UNITS, type SeedEssay } from '../db/content'
+
+export function essayToQuestion(e: SeedEssay): EssayQuestion {
+  const unit = UNITS.find((u) => u.id === e.unitId)!
+  return {
+    id: e.id,
+    courseId: e.courseId,
+    unitId: e.unitId,
+    unitTitle: unit.title,
+    prompt: e.prompt,
+    maxScore: e.rubric.reduce((s, r) => s + r.points, 0),
+    rubric: e.rubric.map(({ id, criterion, points }) => ({ id, criterion, points })),
+  }
+}
+
+function sentences(answer: string) {
+  return answer
+    .split(/(?<=[.!?。])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+function findSentence(answer: string, keywords: string[]) {
+  const lower = keywords.map((k) => k.toLowerCase())
+  return sentences(answer).find((s) => lower.some((k) => s.toLowerCase().includes(k)))
+}
+
+function unitSource(e: SeedEssay) {
+  const unit = UNITS.find((u) => u.id === e.unitId)!
+  const sec = unit.sections[unit.sections.length - 1]
+  return `${sec.source.title} (${sec.source.docId} v${sec.source.docVersion}) · ${unit.title}`
+}
+
+export function gradeStrict(e: SeedEssay, answer: string): GradedItem[] {
+  return e.rubric.map((r) => {
+    const sentence = findSentence(answer, r.strict)
+    return {
+      rubricId: r.id,
+      criterion: r.criterion,
+      points: r.points,
+      earned: sentence ? r.points : 0,
+      rationale: sentence
+        ? `채점 기준의 핵심 내용을 답안에서 확인했습니다.`
+        : `채점 기준에 해당하는 핵심 용어(${r.strict.slice(0, 2).join(', ')})를 답안에서 찾지 못했습니다.`,
+      evidence: { answerSentence: sentence, source: unitSource(e) },
+    }
+  })
+}
+
+export function reviewLenient(e: SeedEssay, answer: string, original: GradedItem[]) {
+  const items: AiReviewItem[] = e.rubric.map((r) => {
+    const orig = original.find((o) => o.rubricId === r.id)
+    const sentence = findSentence(answer, r.lenient)
+    const suggested = sentence ? r.points : 0
+    return {
+      rubricId: r.id,
+      criterion: r.criterion,
+      points: r.points,
+      originalEarned: orig?.earned ?? 0,
+      suggestedEarned: suggested,
+      matchedSentence: sentence,
+      source: unitSource(e),
+      reason:
+        suggested > (orig?.earned ?? 0)
+          ? '채점 기준은 원리를 묻고 특정 용어를 요구하지 않습니다. 답안 문장이 학습 자료의 같은 원리를 설명합니다.'
+          : suggested === (orig?.earned ?? 0) && suggested === r.points
+            ? '최초 채점과 같이 기준을 충족합니다.'
+            : '학습 자료와 대조해도 기준에 해당하는 설명을 찾지 못했습니다.',
+    }
+  })
+  const suggestedScore = items.reduce((s, i) => s + i.suggestedEarned, 0)
+  const originalScore = original.reduce((s, i) => s + i.earned, 0)
+  return {
+    items,
+    suggestedScore,
+    summary:
+      suggestedScore > originalScore
+        ? `채점 기준별로 학습 자료와 답안을 대조한 결과 ${originalScore}점 → ${suggestedScore}점 정정을 제안합니다.`
+        : `재평가 결과 기존 점수(${originalScore}점) 유지를 제안합니다.`,
+  }
+}

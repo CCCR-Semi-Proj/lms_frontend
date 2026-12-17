@@ -1,0 +1,228 @@
+import type {
+  AdminUnit,
+  EvalDashboard,
+  RolePermission,
+  RuleReviewItem,
+  SystemStatus,
+  UpdateModelSettingsRequest,
+  UpdateRuleRequest,
+  UpdateUserRequest,
+  UploadContentRequest,
+} from '@/api/types'
+import { UNITS } from '../db/content'
+import { addAudit, now, type MockDb } from '../db'
+import { buildBoard } from '../logic/vision'
+import { fail, route } from './util'
+
+const ADMIN = ['admin'] as const
+
+/** 처리 중 문서는 시간이 지나면 완료/실패로 바뀐다 (Lambda 전처리·임베딩 흉내) */
+function tickContents(db: MockDb) {
+  const t = Date.now()
+  for (const d of db.contents) {
+    if (d.status === 'processing' && d.processingUntil && t >= d.processingUntil) {
+      if (d.fileName.includes('fail') && d.attempts < 2) {
+        d.status = 'failed'
+        d.error = '전처리 실패: 지원하지 않는 형식 (Lambda: content-preprocess)'
+      } else {
+        d.status = 'completed'
+        d.error = undefined
+        // (doc_id, version, chunk_no) 기준 upsert → 재처리해도 중복 청크 없음
+        if (!d.chunkCount) d.chunkCount = 8 + Math.floor(Math.random() * 6)
+        d.duplicateChunks = 0
+      }
+      d.updatedAt = now()
+      delete d.processingUntil
+    }
+  }
+}
+
+export const adminHandlers = [
+  /* ---------- 사용자·권한 ---------- */
+  route('get', '/admin/users', [...ADMIN], ({ db }) => db.users),
+
+  route('patch', '/admin/users/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
+    const target = db.users.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '사용자가 없습니다.')
+    const req = await body<UpdateUserRequest>()
+    const before = { role: target.role, courseIds: target.courseIds, active: target.active }
+    Object.assign(target, req)
+    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'user.update', target: target.id, request_id: requestId, before, after: req })
+    return target
+  }),
+
+  route('get', '/admin/permissions', [...ADMIN], () =>
+    [
+      { role: 'learner', apis: ['GET /courses', 'GET /units/*', 'POST /tutor/ask', 'POST /quizzes/generate', 'POST /quiz-attempts', 'POST /appeals', 'POST /block-reports', 'POST /exams/sessions', 'POST /vision/events', 'GET /learners/{본인}/progress'], mcpTools: ['learning_history.get_completed_units (본인)', 'question_bank.get_question'] },
+      { role: 'instructor', apis: ['GET /hitl/appeals (담당 과목)', 'GET /hitl/block-reports (담당 과목)', 'POST /hitl/appeals/{id}/decision', 'POST /hitl/block-reports/{id}/decision'], mcpTools: ['grade.get_attempt (배정 건)', 'grade.correct_score (승인 후 그래프가 실행)'] },
+      { role: 'admin', apis: ['/admin/*'], mcpTools: ['content.reprocess', 'harness.update_rule'] },
+    ] satisfies RolePermission[],
+  ),
+
+  /* ---------- 콘텐츠 ---------- */
+  route('get', '/admin/units', [...ADMIN], ({ db }) =>
+    UNITS.map<AdminUnit>((u) => {
+      const o = db.units.find((x) => x.id === u.id)
+      return { id: u.id, courseId: u.courseId, order: u.order, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length }
+    }),
+  ),
+
+  route('patch', '/admin/units/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
+    const u = UNITS.find((x) => x.id === params.id) ?? fail(404, 'NOT_FOUND', '단원이 없습니다.')
+    const req = await body<{ title?: string; summary?: string }>()
+    let o = db.units.find((x) => x.id === u.id)
+    const before = { title: o?.title ?? u.title, summary: o?.summary ?? u.summary }
+    if (!o) db.units.push((o = { id: u.id, title: u.title, summary: u.summary }))
+    Object.assign(o, req)
+    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.update', target: u.id, request_id: requestId, before, after: req })
+    return { ...o, courseId: u.courseId, order: u.order, sectionCount: u.sections.length, docCount: 0 }
+  }),
+
+  route('get', '/admin/contents', [...ADMIN], ({ db }) => {
+    tickContents(db)
+    return db.contents.map(({ processingUntil: _p, ...d }) => d)
+  }, { latency: [80, 160] }),
+
+  route('post', '/admin/contents', [...ADMIN], async ({ db, user, body, requestId }) => {
+    const req = await body<UploadContentRequest>()
+    const unit = UNITS.find((u) => u.id === req.unitId) ?? fail(400, 'INVALID_UNIT', '단원을 선택하세요.')
+    if (!req.fileName?.trim()) fail(400, 'EMPTY_FILE', '파일을 선택하세요.')
+    const docId = 'doc-' + req.fileName.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    const prev = db.contents.filter((c) => c.docId === docId)
+    const version = prev.length ? Math.max(...prev.map((p) => p.version)) + 1 : 1
+    const doc = {
+      docId,
+      fileName: req.fileName,
+      title: req.title || req.fileName,
+      courseId: unit.courseId,
+      unitId: unit.id,
+      unitTitle: unit.title,
+      version,
+      s3Key: `s3://lms-content-raw/${unit.courseId}/${docId}/v${version}${req.fileName.match(/\.[^.]+$/)?.[0] ?? ''}`,
+      status: 'processing' as const,
+      chunkCount: 0,
+      duplicateChunks: 0,
+      attempts: 1,
+      updatedAt: now(),
+      processingUntil: Date.now() + 5000,
+    }
+    db.contents.unshift(doc)
+    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'content.upload', target: `${docId} v${version}`, request_id: requestId, after: { s3Key: doc.s3Key } })
+    return doc
+  }),
+
+  route('post', '/admin/contents/:docId/reprocess', [...ADMIN], ({ db, user, params, requestId }) => {
+    const doc = db.contents.find((c) => c.docId === params.docId) ?? fail(404, 'NOT_FOUND', '문서가 없습니다.')
+    if (doc.status === 'processing') fail(409, 'ALREADY_PROCESSING', '이미 처리 중입니다.')
+    doc.status = 'processing'
+    doc.attempts += 1
+    doc.processingUntil = Date.now() + 4000
+    doc.updatedAt = now()
+    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'content.reprocess', target: `${doc.docId} v${doc.version}`, request_id: requestId })
+    return doc
+  }),
+
+  /* ---------- 하네스 규칙 ---------- */
+  route('get', '/admin/harness/rules', [...ADMIN], ({ db }) => db.rules),
+
+  route('patch', '/admin/harness/rules/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
+    const r = db.rules.find((x) => x.id === params.id) ?? fail(404, 'NOT_FOUND', '규칙이 없습니다.')
+    const req = await body<UpdateRuleRequest>()
+    const before = { enabled: r.enabled, threshold: r.threshold?.value, version: r.version }
+    if (req.enabled !== undefined) r.enabled = req.enabled
+    if (req.thresholdValue !== undefined) {
+      if (!r.threshold) fail(400, 'NO_THRESHOLD', '기준값이 없는 규칙입니다.')
+      r.threshold!.value = req.thresholdValue
+    }
+    r.version += 1
+    r.updatedAt = now()
+    r.updatedBy = user.name
+    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'harness.rule.update', target: r.id, request_id: requestId, before, after: { enabled: r.enabled, threshold: r.threshold?.value, version: r.version } })
+    return r
+  }),
+
+  route('get', '/admin/harness/review-queue', [...ADMIN], ({ db }) =>
+    db.rules
+      .filter((r) => r.confirmedFalsePositives >= 2)
+      .map<RuleReviewItem>((r) => ({
+        ruleId: r.id,
+        ruleName: r.name,
+        confirmedFalsePositives: r.confirmedFalsePositives,
+        recentReports: db.blockReports
+          .filter((b) => b.rule.id === r.id && b.status === 'false_positive')
+          .slice(0, 5)
+          .map((b) => ({ reportId: b.id, question: b.question, decidedAt: b.decision!.decidedAt })),
+      })),
+  ),
+
+  route('get', '/admin/harness/incidents', [...ADMIN], ({ db }) => db.incidents),
+
+  /* ---------- 모델·비용 ---------- */
+  route('get', '/admin/models/settings', [...ADMIN], ({ db }) => db.modelSettings),
+
+  route('put', '/admin/models/settings', [...ADMIN], async ({ db, user, body, requestId }) => {
+    const req = await body<UpdateModelSettingsRequest>()
+    const s = db.modelSettings
+    const before = { features: s.features.map((f) => ({ ...f })), perLearnerDailyTokenLimit: s.perLearnerDailyTokenLimit }
+    for (const f of req.features ?? []) {
+      if (!s.availableModels.some((m) => m.id === f.model)) fail(400, 'UNKNOWN_MODEL', `LiteLLM에 등록되지 않은 모델: ${f.model}`)
+      const row = s.features.find((x) => x.feature === f.feature)
+      if (row) row.model = f.model
+    }
+    if (req.perLearnerDailyTokenLimit !== undefined) s.perLearnerDailyTokenLimit = req.perLearnerDailyTokenLimit
+    s.configVersion += 1
+    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'model.settings.update', target: 'model_settings', request_id: requestId, before, after: { features: s.features, perLearnerDailyTokenLimit: s.perLearnerDailyTokenLimit, configVersion: s.configVersion } })
+    return s
+  }),
+
+  /* ---------- 감사 로그·평가·트레이스 ---------- */
+  route('get', '/admin/audit-logs', [...ADMIN], ({ db }) => db.audit.slice(0, 200)),
+
+  route('get', '/admin/evals/dashboard', [...ADMIN], ({ db }) => {
+    const done = db.appeals.filter((a) => a.decision)
+    const changed = done.filter((a) => a.decision!.finalScore !== a.originalScore).length
+    const agree = done.filter((a) => a.aiReview && a.aiReview.suggestedScore === a.decision!.finalScore).length
+    return {
+      runAt: '2026-12-16T09:00:00.000Z',
+      rows: [
+        { model: 'bedrock/claude-sonnet', provider: 'bedrock', promptVersion: 'tutor-v3', questions: 30, accuracy: 0.9, citationMatch: 0.87, avgLatencyMs: 2140, p95LatencyMs: 3820, avgInputTokens: 1850, avgOutputTokens: 310, costPer100Usd: 1.02, blockRate: 0.067 },
+        { model: 'bedrock/claude-haiku', provider: 'bedrock', promptVersion: 'tutor-v3', questions: 30, accuracy: 0.8, citationMatch: 0.8, avgLatencyMs: 1180, p95LatencyMs: 2050, avgInputTokens: 1850, avgOutputTokens: 280, costPer100Usd: 0.33, blockRate: 0.067 },
+        { model: 'openai/gpt-standard', provider: 'openai', promptVersion: 'tutor-v3', questions: 30, accuracy: 0.867, citationMatch: 0.83, avgLatencyMs: 1960, p95LatencyMs: 3410, avgInputTokens: 1790, avgOutputTokens: 295, costPer100Usd: 0.59, blockRate: 0.067 },
+        { model: 'openai/gpt-mini', provider: 'openai', promptVersion: 'tutor-v3', questions: 30, accuracy: 0.767, citationMatch: 0.73, avgLatencyMs: 1020, p95LatencyMs: 1740, avgInputTokens: 1790, avgOutputTokens: 260, costPer100Usd: 0.1, blockRate: 0.1 },
+      ],
+      harness: { totalEvents: 20, accuracy: 0.8, undecidedRate: 0.1, falsePositiveRate: 0.1, missRate: 0.1, missedViolations: 1 },
+      appeals: {
+        processed: done.length,
+        correctionRate: done.length ? changed / done.length : null,
+        aiInstructorAgreement: done.length ? agree / done.length : null,
+      },
+    } satisfies EvalDashboard
+  }),
+
+  route('get', '/admin/traces', [...ADMIN], ({ db }) => db.traces.map(({ spans: _s, ...t }) => t)),
+  route('get', '/admin/traces/:requestId', [...ADMIN], ({ db, params }) => db.traces.find((t) => t.request_id === params.requestId) ?? fail(404, 'NOT_FOUND', '트레이스가 없습니다.')),
+
+  /* ---------- 시스템 상태 ---------- */
+  route('get', '/admin/system/status', [...ADMIN], ({ db }) =>
+    ({
+      version: '0.1.0',
+      imageTag: '3f9c2a1',
+      gitCommit: '3f9c2a1e',
+      deployedAt: '2026-12-17T02:10:00.000Z',
+      configVersion: db.modelSettings.configVersion + db.rules.reduce((s, r) => s + r.version - 1, 0),
+      services: [
+        { name: 'web', replicas: { ready: 1, desired: 1 }, pods: [{ name: 'web-7d9f-x2k', node: 'ip-10-0-11-24', az: 'ap-northeast-2a', status: 'Running' }] },
+        { name: 'api', replicas: { ready: 2, desired: 2 }, pods: [{ name: 'api-5c8b-a1q', node: 'ip-10-0-11-24', az: 'ap-northeast-2a', status: 'Running' }, { name: 'api-5c8b-m7z', node: 'ip-10-0-12-87', az: 'ap-northeast-2c', status: 'Running' }] },
+        { name: 'mcp-learning', replicas: { ready: 1, desired: 1 }, pods: [{ name: 'mcp-6b4d-p0w', node: 'ip-10-0-12-87', az: 'ap-northeast-2c', status: 'Running' }] },
+        { name: 'litellm', replicas: { ready: 1, desired: 1 }, pods: [{ name: 'litellm-84f-k3d', node: 'ip-10-0-11-24', az: 'ap-northeast-2a', status: 'Running' }] },
+      ],
+      links: [
+        { label: 'Grafana 통합 대시보드', url: 'https://grafana.example.internal/d/lms-overview' },
+        { label: 'CloudWatch 대시보드', url: 'https://console.aws.amazon.com/cloudwatch/home?region=ap-northeast-2#dashboards' },
+        { label: 'Argo CD', url: 'https://argocd.example.internal/applications/lms' },
+      ],
+    }) satisfies SystemStatus,
+  ),
+
+  /* ---------- 비전 관제 ---------- */
+  route('get', '/admin/vision/board', [...ADMIN], ({ db }) => buildBoard(db), { latency: [60, 140] }),
+]

@@ -1,0 +1,94 @@
+/**
+ * 도메인별 API 함수. 경로와 요청·응답 타입이 백엔드 명세 초안이다.
+ * (README의 "API 엔드포인트" 표와 같은 내용)
+ */
+import { api, newIdempotencyKey } from '../client'
+import type * as T from '../types'
+
+export const authApi = {
+  login: (body: T.LoginRequest) => api.post<T.LoginResponse>('/auth/login', body),
+  me: () => api.get<T.User>('/auth/me'),
+  testAccounts: () => api.get<T.TestAccount[]>('/auth/test-accounts'),
+}
+
+export const learningApi = {
+  courses: () => api.get<T.Course[]>('/courses'),
+  units: (courseId: string) => api.get<T.UnitSummary[]>(`/courses/${courseId}/units`),
+  unit: (unitId: string) => api.get<T.UnitDetail>(`/units/${unitId}`),
+  completeSection: (unitId: string, sectionId: string) =>
+    api.post<T.UnitSummary>(`/units/${unitId}/sections/${sectionId}/complete`),
+  progress: (userId: string, courseId: string) =>
+    api.get<T.ProgressReport>(`/learners/${userId}/progress`, { courseId }),
+}
+
+export const tutorApi = {
+  ask: (body: T.TutorAskRequest) => api.post<T.TutorResponse>('/tutor/ask', body),
+}
+
+export const quizApi = {
+  generate: (body: T.GenerateQuizRequest) => api.post<T.EssayQuestion>('/quizzes/generate', body),
+  submit: (body: T.SubmitAnswerRequest) => api.post<T.QuizAttempt>('/quiz-attempts', body),
+  myAttempts: () => api.get<T.QuizAttempt[]>('/quiz-attempts'),
+}
+
+export const appealApi = {
+  create: (body: T.CreateAppealRequest) =>
+    api.post<T.Appeal>('/appeals', body, { idempotencyKey: newIdempotencyKey() }),
+  mine: () => api.get<T.Appeal[]>('/appeals'),
+}
+
+export const blockReportApi = {
+  create: (body: T.CreateBlockReportRequest) =>
+    api.post<T.BlockReport>('/block-reports', body, { idempotencyKey: newIdempotencyKey() }),
+  mine: () => api.get<T.BlockReport[]>('/block-reports'),
+}
+
+export const examApi = {
+  start: (body: T.StartExamRequest) => api.post<T.ExamSession>('/exams/sessions', body),
+  current: () => api.get<T.ExamSession | null>('/exams/sessions/current'),
+  submit: (examSessionId: string, body: T.SubmitExamRequest) =>
+    api.post<T.ExamResult>(`/exams/sessions/${examSessionId}/submit`, body),
+  result: (examSessionId: string) => api.get<T.ExamResult>(`/exams/sessions/${examSessionId}/result`),
+}
+
+export const visionApi = {
+  send: (body: T.VisionMessage) => api.post<{ accepted: boolean }>('/vision/events', body),
+}
+
+/** 강사 HITL 승인함 */
+export const hitlApi = {
+  appeals: (status?: 'pending' | 'done') => api.get<T.Appeal[]>('/hitl/appeals', { status }),
+  blockReports: (status?: 'pending' | 'done') => api.get<T.BlockReport[]>('/hitl/block-reports', { status }),
+  decideAppeal: (id: string, body: T.AppealDecisionRequest, idempotencyKey: string) =>
+    api.post<T.Appeal>(`/hitl/appeals/${id}/decision`, body, { idempotencyKey }),
+  decideBlockReport: (id: string, body: T.BlockReportDecisionRequest, idempotencyKey: string) =>
+    api.post<T.BlockReport>(`/hitl/block-reports/${id}/decision`, body, { idempotencyKey }),
+}
+
+export const adminApi = {
+  users: () => api.get<T.AdminUser[]>('/admin/users'),
+  updateUser: (id: string, body: T.UpdateUserRequest) => api.patch<T.AdminUser>(`/admin/users/${id}`, body),
+  permissions: () => api.get<T.RolePermission[]>('/admin/permissions'),
+
+  units: () => api.get<T.AdminUnit[]>('/admin/units'),
+  updateUnit: (id: string, body: Partial<Pick<T.AdminUnit, 'title' | 'summary'>>) =>
+    api.patch<T.AdminUnit>(`/admin/units/${id}`, body),
+  contents: () => api.get<T.ContentDocument[]>('/admin/contents'),
+  upload: (body: T.UploadContentRequest) => api.post<T.ContentDocument>('/admin/contents', body),
+  reprocess: (docId: string) => api.post<T.ContentDocument>(`/admin/contents/${docId}/reprocess`),
+
+  rules: () => api.get<T.HarnessRule[]>('/admin/harness/rules'),
+  updateRule: (id: string, body: T.UpdateRuleRequest) => api.patch<T.HarnessRule>(`/admin/harness/rules/${id}`, body),
+  ruleReviewQueue: () => api.get<T.RuleReviewItem[]>('/admin/harness/review-queue'),
+  incidents: () => api.get<T.SecurityIncident[]>('/admin/harness/incidents'),
+
+  modelSettings: () => api.get<T.ModelSettings>('/admin/models/settings'),
+  updateModelSettings: (body: T.UpdateModelSettingsRequest) => api.put<T.ModelSettings>('/admin/models/settings', body),
+
+  auditLogs: () => api.get<T.AuditLog[]>('/admin/audit-logs'),
+  evals: () => api.get<T.EvalDashboard>('/admin/evals/dashboard'),
+  traces: () => api.get<T.TraceSummary[]>('/admin/traces'),
+  trace: (requestId: string) => api.get<T.TraceDetail>(`/admin/traces/${requestId}`),
+  system: () => api.get<T.SystemStatus>('/admin/system/status'),
+  visionBoard: () => api.get<T.VisionBoard>('/admin/vision/board'),
+}

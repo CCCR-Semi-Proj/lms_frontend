@@ -1,0 +1,67 @@
+# ---------- 비밀값 · 환경 변수 ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.yaml
+secrets*.yml
+.aws/
+kubeconfig*
+*.kubeconfig
+terraform.tfvars
+*.auto.tfvars
+
+# ---------- Node / 프론트엔드 ----------
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- Python (백엔드·평가 스크립트 대비) ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ---------- 모델·데이터 산출물 ----------
+*.onnx
+*.pt
+calibration_images/
+eval_images/
+
+# ---------- Terraform ----------
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# ---------- 로그 · 임시 ----------
+*.log
+logs/
+tmp/
+*.tmp
+
+# ---------- OS · 에디터 ----------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# ---------- Claude Code 개인 설정 ----------
+.claude/settings.local.json
