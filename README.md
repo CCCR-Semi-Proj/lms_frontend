@@ -4,17 +4,96 @@
 화면은 **API 클라이언트만** 호출하고, 지금은 MSW(Mock Service Worker)가 브라우저에서 요청을 가로채 목 데이터로 응답합니다.
 백엔드가 준비되면 환경 변수만 바꿔 실제 서버로 붙입니다.
 
-## 실행
+## 로컬 실행 (팀원용)
+
+백엔드 없이 프론트엔드만으로 모든 화면을 볼 수 있습니다. 처음 한 번만 1~3단계를 하면 됩니다.
+
+### 1. 준비물
+
+| 도구 | 버전 | 확인 |
+| --- | --- | --- |
+| Node.js | 22.12 이상 (`.nvmrc`: 22) | `node -v` |
+| pnpm | 10 (`package.json`의 `packageManager`에 고정) | `pnpm -v` |
+| 브라우저 | Chrome·Edge 최신 | 카메라 테스트는 localhost에서만 동작 |
+
+Node가 없거나 낮으면 nvm으로 맞춥니다.
 
 ```bash
-pnpm install
+nvm install && nvm use
 ```
+
+pnpm은 Node에 포함된 corepack으로 켭니다. npm이나 yarn으로 설치하면 lock 파일이 달라지니 pnpm만 씁니다.
+
+```bash
+corepack enable
+```
+
+### 2. 코드 받기와 설치
+
+```bash
+git clone https://github.com/CCCR-Semi-Proj/lms_frontend.git
+```
+
+```bash
+cd lms_frontend && pnpm install
+```
+
+### 3. 환경 변수 파일 만들기
+
+```bash
+cp .env.example .env
+```
+
+기본값(`VITE_API_MODE=mock`)이면 목 API로 동작합니다. `.env`는 Git에 올라가지 않으니 개인 설정은 여기에만 씁니다.
+
+| 변수 | 값 | 설명 |
+| --- | --- | --- |
+| `VITE_API_MODE` | `mock` / `real` | `mock`: MSW 목 서버로 응답. `real`: 실제 백엔드로 요청 |
+| `VITE_API_BASE_URL` | 기본 `/api` | API 요청 경로. 다른 도메인이면 전체 URL (백엔드에 CORS 필요) |
+| `API_PROXY_TARGET` | 예: `http://localhost:8000` | `real` 모드에서 개발 서버가 `/api` 요청을 넘길 백엔드 주소 |
+
+`.env`를 바꾸면 개발 서버를 껐다 켜야 반영됩니다.
+
+### 4. 실행
 
 ```bash
 pnpm dev
 ```
 
-http://localhost:5173 에서 로그인 화면의 테스트 계정을 클릭하면 바로 들어갑니다.
+http://localhost:5173 에 접속해 로그인 화면의 테스트 계정을 클릭하면 바로 들어갑니다. 비밀번호는 목 모드에서 아무 값이나 됩니다.
+
+### 자주 쓰는 명령
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `pnpm dev` | 개발 서버 실행 (코드 저장 시 자동 반영) |
+| `pnpm typecheck` | 타입 검사. PR 올리기 전에 실행 |
+| `pnpm build` | 타입 검사 + 프로덕션 빌드 (`dist/`) |
+| `pnpm preview` | 빌드 결과를 로컬에서 확인 |
+
+### 실제 백엔드에 붙이기
+
+백엔드를 로컬(예: 8000번 포트)에서 띄운 뒤 `.env`를 아래처럼 바꾸고 `pnpm dev`를 다시 실행합니다.
+
+```
+VITE_API_MODE=real
+VITE_API_BASE_URL=/api
+API_PROXY_TARGET=http://localhost:8000
+```
+
+브라우저는 `localhost:5173/api/...`로 요청하고, 개발 서버가 이를 백엔드로 넘깁니다. 백엔드는 아래 "API 엔드포인트" 표와 `src/api/types/`의 형식을 따르면 됩니다.
+
+### 문제가 생기면
+
+| 증상 | 해결 |
+| --- | --- |
+| 로그인 화면에 테스트 계정이 안 보이거나 API가 404 | MSW가 아직 안 켜졌습니다. 새로고침(Cmd/Ctrl+Shift+R) 하고, `.env`의 `VITE_API_MODE=mock`과 `public/mockServiceWorker.js` 파일이 있는지 확인 |
+| `real`로 바꿨는데 계속 목 데이터가 나옴 | 개발 서버를 재시작하고, 개발자 도구 → Application → Service Workers에서 `mockServiceWorker`를 Unregister |
+| 화면 데이터가 꼬였거나 처음부터 다시 하고 싶음 | 왼쪽 아래 **목 데이터 초기화** (또는 개발자 도구에서 localStorage의 `lms-mock-db` 삭제) |
+| `pnpm install`에서 Node 버전 오류 | `node -v`가 22.12 이상인지 확인 후 `nvm use` |
+| `Found another Vite dev process for this project` | 같은 폴더에서 개발 서버가 이미 실행 중입니다. 다른 터미널의 `pnpm dev`를 끄고 다시 실행 |
+| 5173 포트를 다른 프로그램이 사용 중 | `pnpm dev --port 5174` |
+| 모의시험 카메라 권한 창이 안 뜸 | `localhost` 주소로 접속했는지 확인 (IP 주소로는 카메라가 막힘). 카메라가 없으면 "가상 카메라 사용" |
 
 | 계정 | 역할 | 상태 |
 | --- | --- | --- |
