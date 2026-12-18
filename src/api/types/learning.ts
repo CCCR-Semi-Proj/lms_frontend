@@ -14,10 +14,8 @@ export interface Section {
   sortOrder: number
   title: string
   kind: SectionKind
-  /** 간단한 마크다운(문단, '- ' 목록, '## ' 소제목) */
+  /** 마크다운 원문(GFM). 섹션은 문서 버전을 직접 참조하지 않는다 */
   body: string
-  /** 원본 문서 버전 (doc_id·doc_version → DOCUMENT_VERSIONS.title) */
-  source: { docId: string; docVersion: number; title: string }
 }
 
 /** ERD: UNITS + 내 SECTION_COMPLETIONS */

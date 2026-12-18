@@ -151,7 +151,7 @@ function AssistantBubble({ res, question, report, onReport }: { res: TutorRespon
           {res.citations.map((c, i) => (
             <div key={i} className="rounded-lg border border-slate-200 bg-white p-2">
               <div className="flex items-center gap-1 text-[11px] font-medium text-brand-700">
-                <FileText className="size-3" /> {c.unitTitle} › {c.sectionTitle}
+                <FileText className="size-3" /> {c.unitTitle} › {c.title}
                 <span className="ml-auto font-mono text-slate-400">{c.docId} v{c.docVersion} · {c.score.toFixed(2)}</span>
               </div>
               <div className="mt-0.5 text-xs text-slate-600">{c.excerpt}</div>

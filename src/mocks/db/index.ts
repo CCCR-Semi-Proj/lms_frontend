@@ -257,14 +257,14 @@ function seed(): MockDb {
   }))
 
   const contents: MockDb['contents'] = UNITS.flatMap((u) => {
-    const docIds = [...new Set(u.sections.map((s) => s.source.docId))]
+    const docIds = [...new Set(u.sections.flatMap((s) => (s.source ? [s.source.docId] : [])))]
     return docIds.map((docId, i) => {
-      const s = u.sections.find((x) => x.source.docId === docId)!
+      const s = u.sections.find((x) => x.source?.docId === docId)!
       const failed = docId === 'doc-vpc-endpoints'
       return {
         docId,
         fileName: `${docId.replace('doc-', '')}.md`,
-        title: s.source.title,
+        title: s.source!.title,
         courseId: u.courseId,
         unitId: u.id,
         unitTitle: u.title,

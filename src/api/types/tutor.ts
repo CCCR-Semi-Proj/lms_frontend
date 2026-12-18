@@ -21,9 +21,6 @@ export interface Citation {
   unitId: string
   /** UNITS.title (조인) */
   unitTitle: string
-  sectionId: string
-  /** SECTIONS.title (조인) */
-  sectionTitle: string
   docId: string
   docVersion: number
   /** 문서 버전 제목 (DOCUMENT_VERSIONS.title) */

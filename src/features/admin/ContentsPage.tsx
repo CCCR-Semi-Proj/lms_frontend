@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, Upload } from 'lucide-react'
+import { FileJson, FolderPlus, Plus, RefreshCw, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { adminApi } from '@/api/endpoints'
-import type { ContentStatus } from '@/api/types'
-import { Badge, Button, Card, ErrorBox, Input, Label, PageHeader, Select, Spinner, Table, Td } from '@/components/ui'
+import type { AdminUnit, ContentDocument, ContentStatus, ImportSectionsRequest } from '@/api/types'
+import { Badge, Button, Card, cn, ErrorBox, Input, Label, Modal, PageHeader, Prose, Select, Spinner, Table, Td, Textarea } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 
 const STATUS: Record<ContentStatus, [string, 'gray' | 'blue' | 'green' | 'red']> = {
@@ -13,109 +13,310 @@ const STATUS: Record<ContentStatus, [string, 'gray' | 'blue' | 'green' | 'red']>
   failed: ['실패', 'red'],
 }
 
+const KIND: Record<string, string> = { lesson: '강의', lab: '실습', reference: '참고' }
+
+const IMPORT_SAMPLE = JSON.stringify(
+  {
+    sections: [
+      { key: 'subnet-routing', title: '서브넷과 라우팅', kind: 'lesson', body: '## 서브넷\n퍼블릭 서브넷은 인터넷 게이트웨이로 가는 경로가 있다.\n\n| 구분 | 설명 |\n| --- | --- |\n| 퍼블릭 | IGW 경로 있음 |\n| 프라이빗 | IGW 경로 없음 |' },
+      { key: 'sg-lab', title: '실습: 보안 그룹', kind: 'lab', body: '## 실습\n1. 보안 그룹을 만든다.\n2. 인바운드 규칙을 추가한다.' },
+    ],
+  },
+  null,
+  2,
+)
+
+type Tab = 'sections' | 'docs'
+
 export function ContentsPage() {
-  const qc = useQueryClient()
   const units = useQuery({ queryKey: ['admin', 'units'], queryFn: adminApi.units })
   const docs = useQuery({
     queryKey: ['admin', 'contents'],
     queryFn: adminApi.contents,
     refetchInterval: (q) => (q.state.data?.some((d) => d.status === 'processing') ? 1500 : false),
   })
+
+  const [selected, setSelected] = useState<string>('')
+  const [tab, setTab] = useState<Tab>('sections')
+  const [creating, setCreating] = useState(false)
+  const unit = units.data?.find((u) => u.id === selected) ?? units.data?.[0]
+
+  const docsOf = (unitId: string) => docs.data?.filter((d) => d.unitId === unitId) ?? []
+  const courseIds = [...new Set(units.data?.map((u) => u.courseId))]
+
+  return (
+    <>
+      <PageHeader title="콘텐츠 관리" desc="단원을 고르면 그 단원의 섹션(학습 화면용)과 문서(튜터 근거용)를 따로 관리합니다. 섹션은 임베딩하지 않고, 문서만 임베딩합니다." />
+      {units.isLoading ? <Spinner /> : (
+        <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <div className="space-y-4">
+            <Card title="단원" bodyClassName="p-2" actions={<Button size="sm" variant="secondary" onClick={() => setCreating((v) => !v)}><Plus className="size-3.5" /> 새 단원</Button>}>
+              {courseIds.map((courseId) => (
+                <div key={courseId} className="mb-2 last:mb-0">
+                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{courseId}</div>
+                  {units.data?.filter((u) => u.courseId === courseId).map((u) => {
+                    const ds = docsOf(u.id)
+                    const failed = ds.filter((d) => d.status === 'failed').length
+                    const processing = ds.filter((d) => d.status === 'processing').length
+                    return (
+                      <button
+                        key={u.id}
+                        onClick={() => { setSelected(u.id); setCreating(false) }}
+                        className={cn('flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-2 text-left hover:bg-slate-50', unit?.id === u.id && !creating && 'bg-brand-50 ring-1 ring-brand-200')}
+                      >
+                        <span className="text-sm font-medium text-slate-800">{u.sortOrder}. {u.title}</span>
+                        <span className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                          섹션 {u.sectionCount} · 문서 {u.docCount}
+                          {failed > 0 && <Badge tone="red">실패 {failed}</Badge>}
+                          {processing > 0 && <Badge tone="blue">처리 중 {processing}</Badge>}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+            </Card>
+          </div>
+
+          <div className="min-w-0 space-y-4">
+            {creating ? (
+              <CreateUnit courseIds={courseIds} units={units.data ?? []} onCreated={(u) => { setSelected(u.id); setTab('sections'); setCreating(false) }} />
+            ) : unit ? (
+              <>
+                <UnitHeader unit={unit} />
+                <div className="flex gap-1 border-b border-slate-200">
+                  {([['sections', `섹션 (${unit.sectionCount})`], ['docs', `문서 (${unit.docCount})`]] as const).map(([k, label]) => (
+                    <button
+                      key={k}
+                      onClick={() => setTab(k)}
+                      className={cn('-mb-px border-b-2 px-4 py-2 text-sm font-medium', tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700')}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {tab === 'sections' ? <SectionsTab key={unit.id} unit={unit} /> : <DocsTab key={unit.id} unit={unit} docs={docsOf(unit.id)} loading={docs.isLoading} onRefresh={() => docs.refetch()} />}
+              </>
+            ) : (
+              <Card>단원이 없습니다. "새 단원"으로 만드세요.</Card>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function UnitHeader({ unit }: { unit: AdminUnit }) {
+  const qc = useQueryClient()
+  const edit = useMutation({
+    mutationFn: (body: { title?: string; summary?: string }) => adminApi.updateUnit(unit.id, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'units'] }),
+  })
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+        <span>{unit.courseId} · {unit.sortOrder}단원</span>
+        <span className="font-mono">{unit.id}</span>
+      </div>
+      <input
+        key={`t-${unit.id}-${unit.title}`}
+        defaultValue={unit.title}
+        onBlur={(e) => e.target.value.trim() && e.target.value !== unit.title && edit.mutate({ title: e.target.value })}
+        className="mt-1 w-full rounded border border-transparent px-1 py-0.5 text-lg font-bold text-slate-900 hover:border-slate-200 focus:border-brand-500 focus:outline-none"
+      />
+      <input
+        key={`s-${unit.id}-${unit.summary}`}
+        defaultValue={unit.summary}
+        placeholder="단원 요약"
+        onBlur={(e) => e.target.value !== unit.summary && edit.mutate({ summary: e.target.value })}
+        className="w-full rounded border border-transparent px-1 py-0.5 text-sm text-slate-600 hover:border-slate-200 focus:border-brand-500 focus:outline-none"
+      />
+      <ErrorBox error={edit.error} className="mt-2" />
+    </Card>
+  )
+}
+
+function CreateUnit({ courseIds, units, onCreated }: { courseIds: string[]; units: AdminUnit[]; onCreated: (u: AdminUnit) => void }) {
+  const qc = useQueryClient()
+  const [courseId, setCourseId] = useState(courseIds[0] ?? '')
+  const [title, setTitle] = useState('')
+  const [summary, setSummary] = useState('')
+  const nextOrder = units.filter((u) => u.courseId === courseId).reduce((m, u) => Math.max(m, u.sortOrder), 0) + 1
+  const create = useMutation({
+    mutationFn: () => adminApi.createUnit({ courseId, title, summary: summary || undefined, sortOrder: nextOrder }),
+    onSuccess: (u) => {
+      qc.invalidateQueries({ queryKey: ['admin', 'units'] })
+      onCreated(u)
+    },
+  })
+  return (
+    <Card title={<span className="flex items-center gap-1.5"><FolderPlus className="size-4" /> 새 단원</span>}>
+      <div className="max-w-md space-y-3">
+        <div>
+          <Label>과목</Label>
+          <Select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+            {courseIds.map((c) => <option key={c} value={c}>{c}</option>)}
+          </Select>
+        </div>
+        <div>
+          <Label>제목</Label>
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div>
+          <Label>요약</Label>
+          <Input value={summary} onChange={(e) => setSummary(e.target.value)} />
+        </div>
+        <p className="text-[11px] text-slate-400">표시 순서는 {nextOrder}번째로 자동 지정됩니다. 목 모드에서는 새로고침하면 사라집니다.</p>
+        <ErrorBox error={create.error} />
+        <Button disabled={!courseId || !title.trim()} loading={create.isPending} onClick={() => create.mutate()}>단원 만들기</Button>
+      </div>
+    </Card>
+  )
+}
+
+function SectionsTab({ unit }: { unit: AdminUnit }) {
+  const qc = useQueryClient()
+  const sections = useQuery({ queryKey: ['admin', 'sections', unit.id], queryFn: () => adminApi.unitSections(unit.id) })
+  const [preview, setPreview] = useState('')
+  const [open, setOpen] = useState(false)
+  const [json, setJson] = useState('')
+  const [parseError, setParseError] = useState('')
+
+  const importSections = useMutation({
+    mutationFn: (req: ImportSectionsRequest) => adminApi.importSections(unit.id, req),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'units'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'sections', unit.id] })
+    },
+  })
+  const run = () => {
+    setParseError('')
+    importSections.reset()
+    try {
+      importSections.mutate(JSON.parse(json) as ImportSectionsRequest)
+    } catch {
+      setParseError('JSON 형식이 올바르지 않습니다.')
+    }
+  }
+  const shown = sections.data?.find((s) => s.id === preview)
+
+  return (
+    <div className="space-y-4">
+      <Modal open={open} onClose={() => setOpen(false)} title={<span className="flex items-center gap-1.5"><FileJson className="size-4" /> 섹션 일괄 등록 (JSON) · {unit.title}</span>} width="max-w-2xl">
+        <div className="max-h-[70vh] space-y-3 overflow-y-auto">
+          <div className="flex items-center justify-between">
+            <Label>JSON 파일 또는 붙여넣기</Label>
+            <button type="button" className="text-[11px] text-brand-600 hover:underline" onClick={() => setJson(IMPORT_SAMPLE)}>예시 넣기</button>
+          </div>
+          <Input type="file" accept=".json,application/json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setJson(await f.text()) }} />
+          <Textarea rows={12} value={json} onChange={(e) => setJson(e.target.value)} className="font-mono text-xs" placeholder='{ "sections": [{ "key", "title", "kind", "body" }] }' />
+          <p className="text-[11px] text-slate-400">같은 key는 수정, 새 key는 추가합니다. 삭제는 하지 않습니다. 섹션은 학습 화면용이며 문서·임베딩과 무관합니다.</p>
+          {parseError && <p className="text-xs text-rose-600">{parseError}</p>}
+          <ErrorBox error={importSections.error} />
+          {importSections.data && <p className="text-xs text-emerald-700">추가 {importSections.data.created}개, 수정 {importSections.data.updated}개를 반영했습니다.</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)}>닫기</Button>
+            <Button disabled={!json.trim()} loading={importSections.isPending} onClick={run}>섹션 등록</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Card
+        title="섹션 목록"
+        bodyClassName="p-0"
+        actions={<Button size="sm" variant="secondary" onClick={() => { importSections.reset(); setParseError(''); setOpen(true) }}><FileJson className="size-3.5" /> JSON으로 일괄 등록</Button>}
+      >
+        {sections.isLoading ? <Spinner /> : sections.data?.length ? (
+          <Table head={['순서', 'key', '제목', '종류', '본문']}>
+            {sections.data.map((s) => (
+              <tr key={s.id} onClick={() => setPreview(preview === s.id ? '' : s.id)} className={cn('cursor-pointer hover:bg-slate-50', preview === s.id && 'bg-brand-50')}>
+                <Td>{s.sortOrder}</Td>
+                <Td className="font-mono text-xs text-slate-500">{s.key}</Td>
+                <Td className="font-medium">{s.title}</Td>
+                <Td><Badge>{KIND[s.kind] ?? s.kind}</Badge></Td>
+                <Td className="text-xs text-slate-500">{s.body.length.toLocaleString()}자</Td>
+              </tr>
+            ))}
+          </Table>
+        ) : (
+          <p className="p-4 text-sm text-slate-500">등록된 섹션이 없습니다. "JSON으로 일괄 등록"으로 추가하세요.</p>
+        )}
+      </Card>
+
+      {shown && (
+        <Card title={`본문 미리보기 · ${shown.title}`} actions={<Button size="sm" variant="ghost" onClick={() => setPreview('')}>닫기</Button>}>
+          <Prose text={shown.body} />
+        </Card>
+      )}
+
+    </div>
+  )
+}
+
+function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: ContentDocument[]; loading: boolean; onRefresh: () => void }) {
+  const qc = useQueryClient()
   const [file, setFile] = useState('')
   const [title, setTitle] = useState('')
-  const [unitId, setUnitId] = useState('')
-
   const upload = useMutation({
-    mutationFn: () => adminApi.upload({ fileName: file, title, unitId }),
+    mutationFn: () => adminApi.upload({ fileName: file, title, unitId: unit.id }),
     onSuccess: () => {
       setFile('')
       setTitle('')
       qc.invalidateQueries({ queryKey: ['admin', 'contents'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'units'] })
     },
   })
   const reprocess = useMutation({
     mutationFn: adminApi.reprocess,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'contents'] }),
   })
-  const editUnit = useMutation({
-    mutationFn: ({ id, t }: { id: string; t: string }) => adminApi.updateUnit(id, { title: t }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'units'] }),
-  })
 
   return (
-    <>
-      <PageHeader title="콘텐츠 관리" desc="S3에 업로드하면 Lambda가 전처리·임베딩을 시작합니다. (doc_id, version, chunk_no) 기준으로 저장해 재처리해도 청크가 중복되지 않습니다." />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <Card title="문서와 임베딩 상태" bodyClassName="p-0" actions={<Button size="sm" variant="ghost" onClick={() => docs.refetch()}><RefreshCw className="size-3.5" /></Button>}>
-          {docs.isLoading ? <Spinner /> : (
-            <Table head={['문서', '단원', '버전', '상태', '청크', '시도', '갱신', '']}>
-              {docs.data?.map((d) => (
-                <tr key={`${d.docId}-${d.version}`}>
-                  <Td>
-                    <div className="font-medium">{d.title}</div>
-                    <div className="font-mono text-[10px] text-slate-400">{d.s3Key}</div>
-                    {d.error && <div className="mt-1 text-xs text-rose-600">{d.error}</div>}
-                  </Td>
-                  <Td className="text-xs">{d.unitTitle}</Td>
-                  <Td>v{d.version}</Td>
-                  <Td><Badge tone={STATUS[d.status][1]}>{STATUS[d.status][0]}</Badge></Td>
-                  <Td>{d.chunkCount}</Td>
-                  <Td>{d.attempts}</Td>
-                  <Td className="whitespace-nowrap text-xs text-slate-500">{dateTime(d.updatedAt)}</Td>
-                  <Td>
-                    <Button size="sm" variant={d.status === 'failed' ? 'primary' : 'secondary'} disabled={d.status === 'processing'} onClick={() => reprocess.mutate(d.docId)}>
-                      재처리
-                    </Button>
-                  </Td>
-                </tr>
-              ))}
-            </Table>
-          )}
-          <ErrorBox error={reprocess.error} className="m-3" />
-        </Card>
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <Card title="문서와 임베딩 상태" bodyClassName="p-0" actions={<Button size="sm" variant="ghost" onClick={onRefresh}><RefreshCw className="size-3.5" /></Button>}>
+        {loading ? <Spinner /> : docs.length ? (
+          <Table head={['문서', '버전', '상태', '청크', '시도', '갱신', '']}>
+            {docs.map((d) => (
+              <tr key={`${d.docId}-${d.version}`}>
+                <Td>
+                  <div className="font-medium">{d.title}</div>
+                  <div className="break-all font-mono text-[10px] text-slate-400">{d.s3Key}</div>
+                  {d.error && <div className="mt-1 text-xs text-rose-600">{d.error}</div>}
+                </Td>
+                <Td>v{d.version}</Td>
+                <Td><Badge tone={STATUS[d.status][1]}>{STATUS[d.status][0]}</Badge></Td>
+                <Td>{d.chunkCount}</Td>
+                <Td>{d.attempts}</Td>
+                <Td className="whitespace-nowrap text-xs text-slate-500">{dateTime(d.updatedAt)}</Td>
+                <Td>
+                  <Button size="sm" variant={d.status === 'failed' ? 'primary' : 'secondary'} disabled={d.status === 'processing'} onClick={() => reprocess.mutate(d.docId)}>재처리</Button>
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        ) : (
+          <p className="p-4 text-sm text-slate-500">이 단원에 업로드한 문서가 없습니다.</p>
+        )}
+        <ErrorBox error={reprocess.error} className="m-3" />
+      </Card>
 
-        <div className="space-y-4">
-          <Card title={<span className="flex items-center gap-1.5"><Upload className="size-4" /> 자료 업로드</span>}>
-            <div className="space-y-3">
-              <div>
-                <Label>파일</Label>
-                <Input type="file" onChange={(e) => setFile(e.target.files?.[0]?.name ?? '')} />
-                <p className="mt-1 text-[11px] text-slate-400">목 모드: 파일 이름만 전송합니다. 이름에 "fail"이 있으면 처리 실패를 재현합니다.</p>
-              </div>
-              <div>
-                <Label>제목</Label>
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} />
-              </div>
-              <div>
-                <Label>단원</Label>
-                <Select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-                  <option value="">선택</option>
-                  {units.data?.map((u) => <option key={u.id} value={u.id}>[{u.courseId}] {u.sortOrder}. {u.title}</option>)}
-                </Select>
-              </div>
-              <ErrorBox error={upload.error} />
-              <Button className="w-full" disabled={!file || !unitId} loading={upload.isPending} onClick={() => upload.mutate()}>
-                업로드
-              </Button>
-            </div>
-          </Card>
-          <Card title="단원">
-            <div className="space-y-2">
-              {units.data?.map((u) => (
-                <div key={u.id} className="flex items-center gap-2 text-sm">
-                  <span className="w-12 shrink-0 text-xs text-slate-400">{u.courseId}-{u.sortOrder}</span>
-                  <input
-                    defaultValue={u.title}
-                    onBlur={(e) => e.target.value !== u.title && editUnit.mutate({ id: u.id, t: e.target.value })}
-                    className="min-w-0 flex-1 rounded border border-transparent px-1 py-0.5 hover:border-slate-200 focus:border-brand-500 focus:outline-none"
-                  />
-                  <span className="text-[11px] text-slate-400">문서 {u.docCount}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
+      <Card title={<span className="flex items-center gap-1.5"><Upload className="size-4" /> 자료 업로드</span>}>
+        <div className="space-y-3">
+          <div>
+            <Label>파일</Label>
+            <Input type="file" onChange={(e) => setFile(e.target.files?.[0]?.name ?? '')} />
+            <p className="mt-1 text-[11px] text-slate-400">목 모드: 파일 이름만 전송합니다. 이름에 "fail"이 있으면 처리 실패를 재현합니다.</p>
+          </div>
+          <div>
+            <Label>제목</Label>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <p className="text-[11px] text-slate-400">단원: {unit.title}</p>
+          <ErrorBox error={upload.error} />
+          <Button className="w-full" disabled={!file} loading={upload.isPending} onClick={() => upload.mutate()}>업로드</Button>
         </div>
-      </div>
-    </>
+      </Card>
+    </div>
   )
 }

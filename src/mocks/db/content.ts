@@ -8,6 +8,16 @@ export const COURSES: Course[] = [
   { id: 'kube', title: '쿠버네티스 기초 (K8S-101)' },
 ]
 
+/**
+ * 목 시드 섹션. `source`는 목 튜터·출제가 근거 문서를 흉내 내기 위한 값이며 API로는 내보내지 않는다.
+ * 관리자가 일괄 등록한 섹션은 문서와 무관하므로 `source`가 없다 (근거는 업로드한 문서에서만 찾는다)
+ */
+export type SeedSection = Omit<Section, 'sortOrder'> & {
+  /** 일괄 등록 때 같은 섹션을 식별하는 키 (ERD: SECTIONS.key). 없으면 id */
+  key?: string
+  source?: { docId: string; docVersion: number; title: string }
+}
+
 export interface SeedUnit {
   id: string
   courseId: string
@@ -15,11 +25,12 @@ export interface SeedUnit {
   title: string
   summary: string
   /** sortOrder는 배열 순서로 정한다 */
-  sections: Omit<Section, 'sortOrder'>[]
+  sections: SeedSection[]
 }
 
 /** 섹션에 표시 순서(sortOrder)를 붙여 API 형태로 */
-export const toSections = (u: SeedUnit): Section[] => u.sections.map((s, i) => ({ ...s, sortOrder: i + 1 }))
+export const toSections = (u: SeedUnit): Section[] =>
+  u.sections.map(({ source: _source, key: _key, ...s }, i) => ({ ...s, sortOrder: i + 1 }))
 
 const src = (docId: string, title: string) => ({ docId, docVersion: 1, title })
 

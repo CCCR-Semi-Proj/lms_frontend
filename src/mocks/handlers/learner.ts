@@ -40,7 +40,7 @@ function unitSummary(db: MockDb, userId: string, u: (typeof UNITS)[number]): Uni
     summary: override?.summary ?? u.summary,
     sectionCount: u.sections.length,
     completedSectionIds: done,
-    completed: done.length >= u.sections.length,
+    completed: u.sections.length > 0 && done.length >= u.sections.length,
   }
 }
 
