@@ -193,6 +193,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### POST `/auth/login` — 공개
 
+**용도**: 이메일·비밀번호로 로그인하고 토큰과 내 정보를 받는다. 화면은 역할에 맞는 첫 화면으로 이동한다.
+
 ```json
 // 요청
 { "email": "learner1@lms.test", "password": "••••" }
@@ -209,9 +211,13 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### GET `/auth/me` — 모두
 
+**용도**: 지금 로그인한 사용자 정보(역할, 수강·담당 과목)를 다시 받는다. 새로고침 뒤 로그인 상태 확인과 주기적 갱신에 쓴다.
+
 200: `User` (위와 같은 형태).
 
 ### GET `/auth/test-accounts` — 공개, 목 전용
+
+**용도**: 로그인 화면에 테스트 계정 목록을 보여 주기 위한 목 전용 API. 운영 백엔드에는 없다.
 
 `{ email, name, role, description }[]`. 운영 백엔드는 구현하지 않는다.
 
@@ -221,9 +227,13 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### GET `/courses` — 수강생
 
+**용도**: 내가 수강 중인 과목 목록. 화면 위쪽 과목 선택기에 쓴다.
+
 200: `Course[]` = `[{ "id": "saa", "title": "AWS SAA-C03 자격시험 대비" }]` (COURSES ∩ 내 COURSE_MEMBERSHIPS)
 
 ### GET `/courses/{courseId}/units` — 수강생
+
+**용도**: 과목의 단원 목록과 단원별 내 진행 상태(완료한 섹션). "내 학습" 화면의 단원 카드에 쓴다.
 
 ```json
 [{
@@ -240,6 +250,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### GET `/units/{unitId}` — 수강생
 
+**용도**: 단원 하나의 본문(섹션 목록·내용·원본 문서). 학습 화면에서 단원을 열 때 쓴다.
+
 200: `UnitDetail` = `UnitSummary` + `sections`
 
 ```json
@@ -255,9 +267,13 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### POST `/units/{unitId}/sections/{sectionId}/complete` — 수강생
 
+**용도**: 섹션 하나를 "완료"로 표시한다. 단원의 모든 섹션을 완료하면 단원 완료가 되고, 그 단원의 문제 풀기와 튜터 검색 범위가 열린다.
+
 본문 없음. 200: 갱신된 `UnitSummary`. SECTION_COMPLETIONS `(user_id, section_id)`가 이미 있으면 그대로 200.
 
 ### GET `/learners/{userId}/progress?courseId=saa` — 수강생(본인)
+
+**용도**: 내 진도 보고서(진도율, 단원 문제 정답률, 약점 단원, 학습 코치 제안). "진도 보기" 화면 전체 데이터다.
 
 `userId`는 본인 ID 또는 `me`. 다른 ID면 `403 FORBIDDEN_OWNER` + 감사 로그 `access.denied`.
 
@@ -286,6 +302,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 ## 5. AI 튜터
 
 ### POST `/tutor/ask` — 수강생
+
+**용도**: AI 튜터에게 질문하고 답변과 근거 문서를 받는다. 하네스 관문(마스킹·차단)을 거치고, 차단되면 사유와 신고용 이벤트 ID를 준다. 모의시험 중에는 시험 모드로 부른다.
 
 ```json
 // 요청
@@ -383,6 +401,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### 6.3 POST `/units/{unitId}/quiz-sessions` — 수강생
 
+**용도**: 단원 문제 풀기 회차를 새로 시작한다. 서버가 문제은행에서 문항을 골라 출제 목록을 준다("문제 받기" 버튼).
+
 본문 없음. 200: `UnitQuizSession` (진행 중)
 
 ```json
@@ -403,6 +423,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### 6.4 GET `/quiz-sessions` — 수강생
 
+**용도**: 내가 풀었거나 푸는 중인 회차 목록. "내 풀이 기록"에 쓴다.
+
 ```json
 [{ "id": "ses-…", "unitId": "saa-u1", "unitTitle": "…", "roundNo": 2, "itemCount": 20, "startedAt": "…", "submittedAt": "…", "accuracy": 0.75 }]
 ```
@@ -411,9 +433,13 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### 6.5 GET `/quiz-sessions/{sessionId}` — 수강생
 
+**용도**: 회차 하나의 문항과, 제출했다면 채점 결과. 기록에서 지난 회차를 다시 열 때 쓴다.
+
 200: `UnitQuizSession`. 제출한 회차면 `submittedAt`, `attempts`, `result`가 있고 객관식에 정답·해설이 들어간다. 본인 회차가 아니면 `404`.
 
 ### 6.6 POST `/quiz-sessions/{sessionId}/submit` — 수강생
+
+**용도**: 회차의 답안을 한 번에 제출하고 채점 결과를 받는다. 객관식은 바로 채점하고, 서술형은 채점 기준별로 채점한다.
 
 ```json
 // 요청: 답한 문항만. 객관식은 chosenChoice, 서술형은 answer 중 정확히 하나
@@ -451,6 +477,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### 6.7 GET `/quiz-attempts` — 수강생
 
+**용도**: 내 문항별 답안 기록 전체. 서술형 채점 상세(항목별 점수·근거)와 이의신청 대상 확인에 쓴다.
+
 200: 내 `QuizAttempt[]` (QUIZ_ATTEMPTS, 최신순)
 
 ```json
@@ -482,6 +510,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 ## 7. 이의신청·차단 신고 (학습자)
 
 ### POST `/appeals` 🔑 — 수강생
+
+**용도**: 서술형 채점 결과에 이의를 신청한다. AI가 채점 기준별로 재평가하고 담당 강사의 결정을 기다린다.
 
 ```json
 { "attemptId": "att-…", "reason": "서로 다른 서버에 배치한다고 답했는데 왜 3점이 빠졌나요?" }
@@ -527,6 +557,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### GET `/appeals` — 수강생
 
+**용도**: 내 이의신청 목록과 진행 상태·강사 결정. "이의신청·신고 내역"과 채점 결과 카드에 쓴다.
+
 내 `Appeal[]`. 결정 후 `decision`이 생긴다. `finalScore`는 답안의 현재 최종 점수다.
 
 ```json
@@ -536,6 +568,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 `decision`이 있는데 `status`가 아직 `pending_instructor`면 재개 작업이 반영 중이다.
 
 ### POST `/block-reports` 🔑 — 수강생
+
+**용도**: 튜터 질문이 잘못 차단됐다고 신고한다. AI가 1차 분류하고 담당 강사의 결정을 기다린다.
 
 ```json
 { "eventId": "evt-…", "reason": "수업 내용 질문이었어요." }
@@ -570,6 +604,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### GET `/block-reports` — 수강생
 
+**용도**: 내 차단 신고 목록과 강사 결정, 공개된 재생성 답변.
+
 내 `BlockReport[]`. 결정·공개 후 추가 필드:
 
 ```json
@@ -586,6 +622,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 ## 8. 모의시험·자리 확인
 
 ### POST `/exams/sessions` — 수강생
+
+**용도**: 카메라 확인 뒤 모의시험을 시작한다. 시험 문항과 응시 세션 ID를 받고, 자리 확인도 함께 시작된다.
 
 ```json
 { "courseId": "saa", "camera": { "ready": true } }
@@ -612,9 +650,13 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### GET `/exams/sessions/current` — 수강생
 
+**용도**: 진행 중인 시험이 있으면 돌려준다. 새로고침 뒤 시험을 이어서 볼 때 쓴다.
+
 진행 중 `ExamSession` 또는 `null`.
 
 ### POST `/exams/sessions/{examSessionId}/submit` — 수강생
+
+**용도**: 시험 답안을 제출하고 채점 결과를 받는다. 자리 확인이 끝나고, 시험 중 오탐 확정된 질문의 답변이 공개된다.
 
 ```json
 { "answers": { "eq-01": 1, "eq-02": 0 } }   // 미응답 문항은 넣지 않는다 (EXAM_ANSWERS 행 없음)
@@ -624,6 +666,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 오류: `404`, `409 ALREADY_SUBMITTED`, `400 INVALID_EXAM_QUESTION`, `400 INVALID_CHOICE`
 
 ### GET `/exams/sessions/{examSessionId}/result` — 수강생
+
+**용도**: 제출한 시험의 결과(문항별 정답·해설, 공개된 튜터 답변)를 다시 본다.
 
 ```json
 {
@@ -641,6 +685,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 오류: `409 EXAM_IN_PROGRESS`
 
 ### POST `/vision/events` — 수강생
+
+**용도**: 응시자 PC가 자리 확인 상태와 heartbeat를 보낸다(영상은 보내지 않음). 관제 화면의 상태 판정에 쓰인다.
 
 ```json
 {
@@ -670,13 +716,19 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 
 ### GET `/hitl/appeals?status=pending|done` — 강사
 
+**용도**: 강사 승인함 "평가" 탭. 담당 과목의 이의신청 목록(대기·처리 완료)을 받는다.
+
 `Appeal[]` + 재개 작업 `job`. `pending` = 결정 전(`decided_at` 없음), `done` = 결정 후.
 
 ### GET `/hitl/block-reports?status=pending|done` — 강사
 
+**용도**: 강사 승인함 "가드레일" 탭. 담당 과목의 차단 신고 목록을 받는다.
+
 `BlockReport[]` + `job`. 기준은 위와 같다.
 
 ### POST `/hitl/appeals/{id}/decision` 🔑 — 강사
+
+**용도**: 이의신청에 "정정 승인" 또는 "기존 점수 유지"를 결정한다. 결정은 접수만 되고, 점수 반영은 재개 작업이 한다.
 
 ```json
 { "action": "correct", "finalScore": 5, "reason": "배치 원리를 정확히 설명했으므로 3점 인정" }
@@ -694,6 +746,8 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 AI가 유지를 제안해도 강사는 `correct`와 임의 점수를 보낼 수 있다.
 
 ### POST `/hitl/block-reports/{id}/decision` 🔑 — 강사
+
+**용도**: 차단 신고에 "오탐 확정" 또는 "차단 유지"를 결정한다. 오탐 확정이면 재개 작업이 답변을 다시 만든다.
 
 ```json
 { "action": "false_positive", "reason": "개념 질문으로 공격 절차를 요구하지 않음" }
@@ -718,23 +772,23 @@ AI가 유지를 제안해도 강사는 `correct`와 임의 점수를 보낼 수 
 
 ### 10.1 사용자·권한 (USERS, COURSE_MEMBERSHIPS)
 
-| API | 요청 | 응답 |
-| --- | --- | --- |
-| GET `/admin/users` | — | `AdminUser[]` `{ id, name, email, role, courseIds, active, lastLoginAt? }` |
-| PATCH `/admin/users/{id}` | `{ role?, active?, courseIds? }` | `AdminUser`. `courseIds`를 주면 COURSE_MEMBERSHIPS를 그 목록으로 바꾼다. 감사 `user.update` |
-| GET `/admin/permissions` | — | `{ role, apis[], mcpTools[] }[]` |
+| API | 용도 | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET `/admin/users` | 전체 계정 목록과 역할·수강·담당 과목·활성 상태. | — | `AdminUser[]` `{ id, name, email, role, courseIds, active, lastLoginAt? }` |
+| PATCH `/admin/users/{id}` | 계정의 역할, 활성 여부, 수강·담당 과목을 바꾼다. | `{ role?, active?, courseIds? }` | `AdminUser`. `courseIds`를 주면 COURSE_MEMBERSHIPS를 그 목록으로 바꾼다. 감사 `user.update` |
+| GET `/admin/permissions` | 역할별로 쓸 수 있는 API·MCP 도구 표(화면 표시용). | — | `{ role, apis[], mcpTools[] }[]` |
 
 v1은 계정을 DB 초기화로 넣고, 계정 생성 API는 두지 않는다.
 
 ### 10.2 콘텐츠 (UNITS, DOCUMENTS, DOCUMENT_VERSIONS, DOCUMENT_CHUNKS)
 
-| API | 요청 | 응답 |
-| --- | --- | --- |
-| GET `/admin/units` | — | `{ id, courseId, sortOrder, title, summary, sectionCount, docCount }[]` |
-| PATCH `/admin/units/{id}` | `{ title?, summary? }` | 단원. 감사 `unit.update` |
-| GET `/admin/contents` | — | `ContentDocument[]` (문서 버전 단위) |
-| POST `/admin/contents` | `{ fileName, title, unitId }` | `ContentDocument` (`processing`). 감사 `content.upload` |
-| POST `/admin/contents/{docId}/reprocess` | — | `ContentDocument` (`attempts + 1`). 감사 `content.reprocess` |
+| API | 용도 | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET `/admin/units` | 단원 목록(관리용, 연결된 문서 수 포함). | — | `{ id, courseId, sortOrder, title, summary, sectionCount, docCount }[]` |
+| PATCH `/admin/units/{id}` | 단원 제목·요약을 고친다. | `{ title?, summary? }` | 단원. 감사 `unit.update` |
+| GET `/admin/contents` | 업로드한 학습 자료의 버전별 처리 상태(청크 수, 오류, 시도 횟수). | — | `ContentDocument[]` (문서 버전 단위) |
+| POST `/admin/contents` | 학습 자료를 등록하고 전처리·임베딩을 시작한다. | `{ fileName, title, unitId }` | `ContentDocument` (`processing`). 감사 `content.upload` |
+| POST `/admin/contents/{docId}/reprocess` | 처리에 실패한 자료를 다시 처리한다. | — | `ContentDocument` (`attempts + 1`). 감사 `content.reprocess` |
 
 ```json
 {
@@ -752,13 +806,13 @@ v1은 계정을 DB 초기화로 넣고, 계정 생성 API는 두지 않는다.
 
 ### 10.3 하네스 (HARNESS_RULES, HARNESS_RULE_VERSIONS, HARNESS_EVENTS, SECURITY_INCIDENTS)
 
-| API | 요청 | 응답 |
-| --- | --- | --- |
-| GET `/admin/harness/rules` | — | `HarnessRule[]` (현재 버전 + 집계) |
-| PATCH `/admin/harness/rules/{id}` | `{ enabled?, thresholdValue? }` | `HarnessRule` (새 버전). 감사 `harness.rule.update` |
-| GET `/admin/harness/rules/{id}/versions` | — | `HarnessRuleVersion[]` (최신순) |
-| GET `/admin/harness/review-queue` | — | 확정 오탐 2건 이상인 규칙과 최근 신고 |
-| GET `/admin/harness/incidents` | — | `SecurityIncident[]` |
+| API | 용도 | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET `/admin/harness/rules` | 하네스 규칙 목록(현재 설정)과 규칙별 차단·오탐 집계. | — | `HarnessRule[]` (현재 버전 + 집계) |
+| PATCH `/admin/harness/rules/{id}` | 규칙을 켜고 끄거나 기준값을 바꾼다. 새 버전으로 저장된다. | `{ enabled?, thresholdValue? }` | `HarnessRule` (새 버전). 감사 `harness.rule.update` |
+| GET `/admin/harness/rules/{id}/versions` | 규칙 하나의 변경 이력(버전별 설정, 변경자, 시각). | — | `HarnessRuleVersion[]` (최신순) |
+| GET `/admin/harness/review-queue` | 오탐 확정이 반복된 규칙과 최근 신고. 규칙 개선 검토용. | — | 확정 오탐 2건 이상인 규칙과 최근 신고 |
+| GET `/admin/harness/incidents` | 보안 위반·시스템 이상 사건 목록. | — | `SecurityIncident[]` |
 
 ```json
 // HarnessRule
@@ -781,6 +835,8 @@ v1은 계정을 DB 초기화로 넣고, 계정 생성 API는 두지 않는다.
 ### 10.4 모델·비용 (LLM_MODELS, MODEL_CONFIGS, FEATURE_MODELS, LLM_USAGE)
 
 GET `/admin/models/settings`
+
+**용도**: 기능별 사용 모델, 학습자별 사용량 상한, 일 예산과 오늘 사용액을 조회한다.
 
 ```json
 {
@@ -807,9 +863,13 @@ GET `/admin/models/settings`
 
 PUT `/admin/models/settings` — `{ features?: [{ feature, model }], perLearnerDailyTokenLimit? }` → 새 `config_version`으로 MODEL_CONFIGS·FEATURE_MODELS를 추가한다. 오류: `400 UNKNOWN_MODEL`. 감사 `model.settings.update`.
 
+**용도**: 기능별 모델과 학습자별 사용량 상한을 바꾼다. 새 설정 버전으로 저장된다.
+
 ### 10.5 감사 로그 (AUDIT_LOGS)
 
 GET `/admin/audit-logs` (최근 200건, 최신순)
+
+**용도**: 누가 언제 무엇을 했는지 보는 감사 로그.
 
 ```json
 {
@@ -830,10 +890,10 @@ GET `/admin/audit-logs` (최근 200건, 최신순)
 
 ### 10.6 모델 비교·트레이스 (DB 밖)
 
-| API | 출처 |
-| --- | --- |
-| GET `/admin/evals/dashboard` | 모델 비교 행·하네스 판정 지표는 **평가 결과 저장소**(ERD에 없음, 12장 참고). 이의신청 지표(처리 건수·정정률·AI·강사 일치율)는 APPEALS로 계산 |
-| GET `/admin/traces`, `/admin/traces/{requestId}` | OpenTelemetry 백엔드(Tempo 등) 조회 결과를 변환. Grafana 링크로 대신해도 된다 |
+| API | 용도 | 출처 |
+| --- | --- | --- |
+| GET `/admin/evals/dashboard` | 모델 비교, 오탐 판정 정확도, 이의신청 지표 대시보드 데이터. | 모델 비교 행·하네스 판정 지표는 **평가 결과 저장소**(ERD에 없음, 12장 참고). 이의신청 지표(처리 건수·정정률·AI·강사 일치율)는 APPEALS로 계산 |
+| GET `/admin/traces`, `/admin/traces/{requestId}` | 최근 요청의 트레이스 목록과, 요청 하나의 실행 경로 | OpenTelemetry 백엔드(Tempo 등) 조회 결과를 변환. Grafana 링크로 대신해도 된다 |
 
 응답 형태는 이전과 같다(`EvalDashboard`, `TraceSummary[]`, `TraceDetail`). 비율은 0~1, 분모가 0이면 `null`.
 
@@ -841,9 +901,13 @@ GET `/admin/audit-logs` (최근 200건, 최신순)
 
 GET `/admin/system/status` — 배포 버전·이미지 태그(커밋 해시)·설정 버전, 서비스별 파드의 노드·AZ, 바로가기. 쿠버네티스 API와 배포 정보에서 읽는다.
 
+**용도**: 배포 버전과 서비스별 파드 배치(노드·AZ), 모니터링 바로가기.
+
 ### 10.8 비전 관제 (VISION_SESSIONS, VISION_BOARD_EVENTS)
 
 GET `/admin/vision/board` — 프론트는 `refreshSec`(5초)마다 부른다.
+
+**용도**: 모의시험 응시자의 자리 확인 상태판, 상태 변경 이벤트, 엣지 모델 현황.
 
 ```json
 {
