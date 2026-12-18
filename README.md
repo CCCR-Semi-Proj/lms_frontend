@@ -161,7 +161,7 @@ src/
 
 ## 따라 해 볼 흐름
 
-1. **학습 → 단원 문제 → 진도**: 김하늘로 4단원의 마지막 섹션을 완료하고 "단원 문제 풀기"에서 "20문제 받기"를 누르면 객관식 18개와 서술형 2개가 나옵니다. 제출하면 정답·해설과 서술형 채점 근거가 나오고 진도 보기의 정답률에 반영됩니다. 다시 받으면 이미 맞힌 문제는 뒤로 밀립니다.
+1. **학습 → 단원 문제 → 진도**: 김하늘로 4단원의 마지막 섹션을 완료하고 "단원 문제 풀기"에서 "문제 받기"를 누르면 객관식 18개와 서술형 2개가 나옵니다. 제출하면 정답·해설과 서술형 채점 근거가 나오고 진도 보기의 정답률에 반영됩니다. 다시 받으면 이미 맞힌 문제는 뒤로 밀립니다.
 2. **서술형 이의신청**: 세트에 4단원 서술형 "API 파드 두 개가 같은 워커 노드에…"가 나오면 "두 복제본이 한꺼번에 내려가… 서로 다른 서버에서 실행되도록 배치" 식으로 답하면 2/5점이 나옵니다. 이의신청하면 AI 재평가가 5점을 제안하고, 강사 승인 전까지 2점이 유지됩니다. 강사가 정정을 승인하면 점수·진도·신청자 화면이 바뀝니다.
 3. **일반 학습 오탐**: 튜터에 "보안그룹을 다 열면 어떻게 되나요?"를 물으면 `POST-SEC-02`로 차단됩니다. 신고 → AI 1차 분류(오탐) → 강사 "오탐 확정"을 거치면 이 신고 한 건에만 예외를 두고 답변을 다시 생성합니다. 같은 규칙에서 오탐 확정이 2건 이상이면 관리자 규칙 개선 검토 목록에 오릅니다.
 4. **모의시험 차단**: 1번 문항(가용 영역)을 보면서 "가용 영역이 무슨 뜻인가요?"를 물으면 `POST-EXAM-01`로 차단됩니다(AI 분류: 보류). 오탐이 확정돼도 시험 중에는 답하지 않고, 시험이 끝난 뒤 공개합니다.
@@ -177,8 +177,8 @@ src/
 | `POST /units/{id}/sections/{sid}/complete` | 수강생 | 섹션 완료 (모든 섹션 완료 = 단원 완료) |
 | `GET /learners/{userId}/progress?courseId=` | 수강생(본인) | 진도 리포트 |
 | `POST /tutor/ask` | 수강생 | 튜터 질문. 차단 시 `status=blocked`, `block.eventId` |
-| `POST /units/{id}/quiz-sets` | 수강생 | 20문제 세트 받기(서술형 최대 2개, 맞힌 문제는 뒤로). 미완료 단원이면 409 |
-| `GET /quiz-sets`, `GET /quiz-sets/{id}`, `POST /quiz-sets/{id}/submit` | 수강생 | 세트 목록·조회·제출(채점) |
+| `POST /units/{id}/quiz-sessions` | 수강생 | 확인 문제 회차 시작(최대 20문항, 서술형 최대 2개, 맞힌 문제는 뒤로). 미완료 단원이면 409 |
+| `GET /quiz-sessions`, `GET /quiz-sessions/{id}`, `POST /quiz-sessions/{id}/submit` | 수강생 | 회차 목록·조회·제출(답한 문항마다 답안 행) |
 | `GET /quiz-attempts` | 수강생 | 서술형 답안 기록 (이의신청 대상) |
 | `POST /appeals`, `GET /appeals` | 수강생 | 이의신청 (Idempotency-Key) |
 | `POST /block-reports`, `GET /block-reports` | 수강생 | 차단 신고 (Idempotency-Key) |
@@ -186,7 +186,7 @@ src/
 | `GET /exams/sessions/current`, `POST /exams/sessions/{id}/submit`, `GET …/result` | 수강생 | 시험 진행·제출·결과 |
 | `POST /vision/events` | 수강생 | 자리 확인 상태·Heartbeat (영상 없음) |
 | `GET /hitl/appeals`, `GET /hitl/block-reports` | 강사(담당 과목) | 승인함 |
-| `POST /hitl/appeals/{id}/decision` | 강사(담당 과목) | 정정·유지. 이미 처리됐으면 409 |
+| `POST /hitl/appeals/{id}/decision` | 강사(담당 과목) | 정정·유지. 202로 재개 작업 등록, 이미 처리됐으면 409 |
 | `POST /hitl/block-reports/{id}/decision` | 강사(담당 과목) | 차단 유지·오탐 확정 |
 | `/admin/users`, `/admin/permissions` | 관리자 | 계정·역할 |
 | `/admin/units`, `/admin/contents`, `…/{docId}/reprocess` | 관리자 | 단원·자료·임베딩 재처리 |
@@ -195,7 +195,7 @@ src/
 | `/admin/audit-logs`, `/admin/evals/dashboard`, `/admin/traces/{requestId}` | 관리자 | 감사 로그, 모델 비교, 트레이스 |
 | `/admin/system/status`, `/admin/vision/board` | 관리자 | 시스템 상태, 비전 관제 |
 
-요청·응답 필드는 `src/api/types/`를 기준으로 합니다.
+요청·응답 필드는 `src/api/types/`를 기준으로 합니다. ERD 테이블과의 대응과 엔드포인트별 예시는 [docs/API_SPEC.md](docs/API_SPEC.md)에 있습니다.
 
 ## 목 데이터의 한계
 
