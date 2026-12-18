@@ -26,7 +26,10 @@ export const tutorApi = {
 }
 
 export const quizApi = {
-  generate: (body: T.GenerateQuizRequest) => api.post<T.EssayQuestion>('/quizzes/generate', body),
+  /** 단원별 고정 기본 문제와 내 풀이 현황 */
+  basic: (unitId: string) => api.get<T.BasicQuizSet>(`/units/${unitId}/quiz/basic`),
+  /** 맞히지 못한 문항 중 무작위 1개 */
+  review: (body: T.ReviewQuizRequest) => api.post<T.ReviewQuizResponse>('/quizzes/review', body),
   submit: (body: T.SubmitAnswerRequest) => api.post<T.QuizAttempt>('/quiz-attempts', body),
   myAttempts: () => api.get<T.QuizAttempt[]>('/quiz-attempts'),
 }

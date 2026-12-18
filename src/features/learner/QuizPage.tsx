@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquareWarning, Sparkles } from 'lucide-react'
+import { Check, ListChecks, MessageSquareWarning, Shuffle, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { appealApi, learningApi, quizApi } from '@/api/endpoints'
-import type { Appeal, EssayQuestion, QuizAttempt } from '@/api/types'
+import type { Appeal, EssayQuestion, QuestionStatus, QuizAttempt, QuizMode, ReviewPoolStats } from '@/api/types'
 import { AppealStatusBadge } from '@/components/status'
 import { Badge, Button, Card, ErrorBox, Ids, Label, PageHeader, Select, Spinner, Textarea } from '@/components/ui'
 import { dateTime } from '@/lib/format'
@@ -13,68 +13,132 @@ export function QuizPage() {
   const courseId = useCourseId()
   const [params] = useSearchParams()
   const [unitId, setUnitId] = useState(params.get('unitId') ?? '')
-  const [question, setQuestion] = useState<EssayQuestion | null>(null)
+  const [active, setActive] = useState<{ question: EssayQuestion; mode: QuizMode } | null>(null)
   const [answer, setAnswer] = useState('')
   const [result, setResult] = useState<QuizAttempt | null>(null)
+  const [reviewPool, setReviewPool] = useState<ReviewPoolStats | null>(null)
   const qc = useQueryClient()
 
   const units = useQuery({ queryKey: ['units', courseId], queryFn: () => learningApi.units(courseId), enabled: !!courseId })
   const attempts = useQuery({ queryKey: ['attempts'], queryFn: quizApi.myAttempts })
   const appeals = useQuery({ queryKey: ['appeals'], queryFn: appealApi.mine })
   const completed = units.data?.filter((u) => u.completed) ?? []
+  const selected = units.data?.find((u) => u.id === unitId)
+  const basic = useQuery({
+    queryKey: ['quiz-basic', unitId],
+    queryFn: () => quizApi.basic(unitId),
+    enabled: !!selected?.completed,
+  })
 
-  const gen = useMutation({
-    mutationFn: () => quizApi.generate({ courseId, unitId: unitId || undefined }),
-    onSuccess: (q) => {
-      setQuestion(q)
-      setAnswer('')
-      setResult(null)
+  const start = (question: EssayQuestion, mode: QuizMode) => {
+    setActive({ question, mode })
+    setAnswer('')
+    setResult(null)
+  }
+  const review = useMutation({
+    mutationFn: () => quizApi.review({ courseId, unitId: unitId || undefined }),
+    onSuccess: (r) => {
+      setReviewPool(r.pool)
+      start(r.question, 'review')
     },
   })
   const submit = useMutation({
-    mutationFn: () => quizApi.submit({ questionId: question!.id, answer }),
+    mutationFn: () => quizApi.submit({ questionId: active!.question.id, unitId: active!.question.unitId, mode: active!.mode, answer }),
     onSuccess: (a) => {
       setResult(a)
       qc.invalidateQueries({ queryKey: ['attempts'] })
+      qc.invalidateQueries({ queryKey: ['quiz-basic'] })
       qc.invalidateQueries({ queryKey: ['progress'] })
     },
   })
 
   const appealOf = (a: QuizAttempt) => appeals.data?.find((x) => x.attemptId === a.id)
+  const pool = unitId ? basic.data?.pool : reviewPool
 
   return (
     <>
-      <PageHeader title="AI가 질문하기" desc="내가 완료한 단원에서만 서술형 문항이 출제됩니다. 항목별 배점·득점과 채점 근거를 확인하고, 이의가 있으면 신청하세요." />
+      <PageHeader
+        title="AI가 질문하기"
+        desc="완료한 단원의 문제은행에서 서술형 문항이 나옵니다. 단원마다 기본 문제가 정해져 있고, 복습은 아직 맞히지 못한 문항 중에서 무작위로 나옵니다."
+      />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-4">
-          <Card title="출제 범위">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-60 flex-1">
-                <Label hint={`(완료 ${completed.length}개 단원)`}>단원</Label>
-                <Select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-                  <option value="">완료한 단원 전체</option>
-                  {units.data?.map((u) => (
-                    <option key={u.id} value={u.id} disabled={!u.completed}>
-                      {u.order}. {u.title} {u.completed ? '' : '(미완료)'}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <Button loading={gen.isPending} onClick={() => gen.mutate()}>
-                <Sparkles className="size-4" /> 문제 받기
-              </Button>
-            </div>
-            <ErrorBox error={gen.error} className="mt-3" />
+          <Card title="단원 선택">
+            <Label hint={`(완료 ${completed.length}개 단원)`}>단원</Label>
+            <Select
+              value={unitId}
+              onChange={(e) => {
+                setUnitId(e.target.value)
+                setReviewPool(null)
+              }}
+            >
+              <option value="">완료한 단원 전체 (복습만)</option>
+              {units.data?.map((u) => (
+                <option key={u.id} value={u.id} disabled={!u.completed}>
+                  {u.order}. {u.title} {u.completed ? '' : '(미완료)'}
+                </option>
+              ))}
+            </Select>
           </Card>
 
-          {question && (
-            <Card title={<span>서술형 · {question.unitTitle}</span>} actions={<Badge tone="blue">{question.maxScore}점</Badge>}>
-              <p className="font-medium leading-7">{question.prompt}</p>
+          {selected?.completed && (
+            <Card title={<span className="flex items-center gap-1.5"><ListChecks className="size-4" /> 기본 문제</span>} actions={basic.data && <TagList tags={basic.data.unitTags} />}>
+              {basic.isLoading && <Spinner />}
+              <ErrorBox error={basic.error} />
+              <ul className="divide-y divide-slate-100">
+                {basic.data?.questions.map((s, i) => (
+                  <li key={s.question.id} className="flex items-start gap-3 py-2.5">
+                    <span className="mt-0.5 text-xs font-semibold text-slate-400">{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm leading-6">{s.question.prompt}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <QuestionStatusBadge s={s} />
+                        <TagList tags={s.question.tags} />
+                      </div>
+                    </div>
+                    <Button size="sm" variant={s.correct ? 'ghost' : 'secondary'} onClick={() => start(s.question, 'basic')}>
+                      {s.attempts ? '다시 풀기' : '풀기'}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          <Card title={<span className="flex items-center gap-1.5"><Shuffle className="size-4" /> 복습</span>}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-slate-600">
+                {pool
+                  ? <>
+                      {unitId ? '이 단원' : '완료한 단원'} 문항 {pool.total}개 중 <b>{pool.correct}개</b>를 맞혔습니다.{' '}
+                      {pool.remaining > 0 ? <>남은 <b>{pool.remaining}개</b>에서 무작위로 냅니다.</> : '모두 맞혔습니다.'}
+                    </>
+                  : '이미 맞힌 문항(만점)은 빼고, 나머지에서 무작위로 한 문제를 냅니다.'}
+              </p>
+              <Button loading={review.isPending} disabled={pool?.remaining === 0 || (!!unitId && !selected?.completed)} onClick={() => review.mutate()}>
+                <Sparkles className="size-4" /> 복습 문제 받기
+              </Button>
+            </div>
+            <ErrorBox error={review.error} className="mt-3" />
+          </Card>
+
+          {active && (
+            <Card
+              title={
+                <span className="flex items-center gap-2">
+                  <Badge tone={active.mode === 'basic' ? 'blue' : 'violet'}>{active.mode === 'basic' ? '기본' : '복습'}</Badge>
+                  서술형 · {active.question.unitTitle}
+                </span>
+              }
+              actions={<Badge tone="blue">{active.question.maxScore}점</Badge>}
+            >
+              <p className="font-medium leading-7">{active.question.prompt}</p>
+              <div className="mt-1"><TagList tags={active.question.tags} /></div>
               <div className="mt-3 rounded-lg bg-slate-50 p-3">
                 <div className="mb-1 text-xs font-semibold text-slate-500">채점 기준</div>
                 <ul className="space-y-0.5 text-sm text-slate-600">
-                  {question.rubric.map((r) => (
+                  {active.question.rubric.map((r) => (
                     <li key={r.id}>
                       · {r.criterion} <span className="text-slate-400">({r.points}점)</span>
                     </li>
@@ -105,14 +169,19 @@ export function QuizPage() {
               const ap = appealOf(a)
               return (
                 <li key={a.id}>
-                  <button className="w-full px-4 py-3 text-left hover:bg-slate-50" onClick={() => { setResult(a); setQuestion(a.question) }}>
+                  <button className="w-full px-4 py-3 text-left hover:bg-slate-50" onClick={() => { setResult(a); setActive({ question: a.question, mode: a.mode }) }}>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium">{a.question.unitTitle}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Badge tone={a.mode === 'basic' ? 'blue' : 'violet'}>{a.mode === 'basic' ? '기본' : '복습'}</Badge>
+                        <span className="truncate text-sm font-medium">{a.question.unitTitle}</span>
+                      </span>
                       <span className="shrink-0 text-sm font-semibold">
                         {a.finalScore !== a.totalScore && <span className="mr-1 text-xs text-slate-400 line-through">{a.totalScore}</span>}
                         {a.finalScore}/{a.maxScore}
+                        {a.correct && <Check className="ml-1 inline size-4 text-emerald-600" aria-label="정답" />}
                       </span>
                     </div>
+                    <div className="mt-0.5 truncate text-xs text-slate-500">{a.question.prompt}</div>
                     <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
                       {dateTime(a.submittedAt)} {ap && <AppealStatusBadge status={ap.status} />}
                     </div>
@@ -125,6 +194,22 @@ export function QuizPage() {
       </div>
     </>
   )
+}
+
+function TagList({ tags }: { tags: string[] }) {
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {tags.map((t) => (
+        <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">#{t}</span>
+      ))}
+    </span>
+  )
+}
+
+function QuestionStatusBadge({ s }: { s: QuestionStatus }) {
+  if (s.correct) return <Badge tone="green"><Check className="size-3" /> 정답</Badge>
+  if (s.bestScore === null) return <Badge>미응시</Badge>
+  return <Badge tone="amber">최고 {s.bestScore}/{s.question.maxScore}점</Badge>
 }
 
 function AttemptResult({ attempt, appeal }: { attempt: QuizAttempt; appeal?: Appeal }) {
@@ -173,7 +258,7 @@ function AppealForm({ attempt }: { attempt: QuizAttempt }) {
       qc.invalidateQueries({ queryKey: ['attempts'] })
     },
   })
-  if (attempt.finalScore === attempt.maxScore) return <p className="text-sm text-emerald-700">만점입니다 🎉</p>
+  if (attempt.correct) return <p className="text-sm text-emerald-700">만점입니다. 이 문항은 이제 복습 문제로 나오지 않습니다.</p>
   if (!open)
     return (
       <Button variant="secondary" onClick={() => setOpen(true)}>

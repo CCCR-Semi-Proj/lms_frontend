@@ -52,7 +52,7 @@ export const adminHandlers = [
 
   route('get', '/admin/permissions', [...ADMIN], () =>
     [
-      { role: 'learner', apis: ['GET /courses', 'GET /units/*', 'POST /tutor/ask', 'POST /quizzes/generate', 'POST /quiz-attempts', 'POST /appeals', 'POST /block-reports', 'POST /exams/sessions', 'POST /vision/events', 'GET /learners/{본인}/progress'], mcpTools: ['learning_history.get_completed_units (본인)', 'question_bank.get_question'] },
+      { role: 'learner', apis: ['GET /courses', 'GET /units/*', 'POST /tutor/ask', 'GET /units/{id}/quiz/basic', 'POST /quizzes/review', 'POST /quiz-attempts', 'POST /appeals', 'POST /block-reports', 'POST /exams/sessions', 'POST /vision/events', 'GET /learners/{본인}/progress'], mcpTools: ['learning_history.get_completed_units (본인)', 'question_bank.get_question'] },
       { role: 'instructor', apis: ['GET /hitl/appeals (담당 과목)', 'GET /hitl/block-reports (담당 과목)', 'POST /hitl/appeals/{id}/decision', 'POST /hitl/block-reports/{id}/decision'], mcpTools: ['grade.get_attempt (배정 건)', 'grade.correct_score (승인 후 그래프가 실행)'] },
       { role: 'admin', apis: ['/admin/*'], mcpTools: ['content.reprocess', 'harness.update_rule'] },
     ] satisfies RolePermission[],

@@ -5,10 +5,12 @@ import type {
   CreateBlockReportRequest,
   ExamResult,
   ExamSession,
-  GenerateQuizRequest,
+  ReviewQuizRequest,
   LoginRequest,
   ProgressReport,
   QuizAttempt,
+  ReviewQuizResponse,
+  BasicQuizSet,
   StartExamRequest,
   SubmitAnswerRequest,
   SubmitExamRequest,
@@ -19,7 +21,9 @@ import type {
   User,
   VisionMessage,
 } from '@/api/types'
-import { COURSES, ESSAYS, EXAM_QUESTIONS, EXAM_RULES, UNITS } from '../db/content'
+import { COURSES, EXAM_QUESTIONS, EXAM_RULES, UNITS } from '../db/content'
+import { UNIT_QUIZ } from '../db/questionBank'
+import { findQuestion, isEligible, poolStats, questionStatus, reviewCandidates, unitPool, unitTags } from '../logic/questionBank'
 import { addAudit, nextId, now, type MockDb } from '../db'
 import { essayToQuestion, gradeStrict, reviewLenient } from '../logic/grading'
 import { runTutor, userCompletedUnits } from '../logic/tutor'
@@ -160,38 +164,63 @@ export const learnerHandlers = [
   ),
 
   /* ---------- AI가 질문하기 (서술형) ---------- */
-  route('post', '/quizzes/generate', ['learner'], async ({ db, user, body }) => {
-    const { courseId, unitId } = await body<GenerateQuizRequest>()
+  /* 단원별 기본 문제: 고정 목록 + 내 풀이 현황 */
+  route('get', '/units/:unitId/quiz/basic', ['learner'], ({ db, user, params }) => {
+    const unit = UNITS.find((u) => u.id === params.unitId) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
+    assertEnrolled(user, unit.courseId)
+    const completed = userCompletedUnits(db, user.id, unit.courseId)
+    if (!completed.includes(unit.id)) fail(409, 'UNIT_NOT_COMPLETED', '아직 완료하지 않은 단원입니다. 단원을 완료하면 문제를 풀 수 있습니다.')
+    const basic = (UNIT_QUIZ[unit.id]?.basicQuestionIds ?? []).map((id) => findQuestion(id)!).filter(Boolean)
+    const { all } = reviewCandidates(db, user.id, [unit.id], completed)
+    return {
+      unitId: unit.id,
+      unitTitle: unit.title,
+      unitTags: unitTags(unit.id),
+      questions: basic.map((q) => questionStatus(db, user.id, q, unit.id)),
+      pool: poolStats(db, user.id, all.map((x) => x.q)),
+    } satisfies BasicQuizSet
+  }),
+
+  /* 복습: 출제 범위에서 이미 맞힌 문항을 뺀 나머지 중 무작위 1개 */
+  route('post', '/quizzes/review', ['learner'], async ({ db, user, body }) => {
+    const { courseId, unitId } = await body<ReviewQuizRequest>()
     assertEnrolled(user, courseId)
     const completed = userCompletedUnits(db, user.id, courseId)
     if (!completed.length) fail(409, 'NO_COMPLETED_UNITS', '완료한 단원이 없습니다. 단원을 먼저 완료하면 그 범위에서 출제됩니다.')
     if (unitId && !completed.includes(unitId)) fail(409, 'UNIT_NOT_COMPLETED', '아직 완료하지 않은 단원에서는 출제할 수 없습니다.')
-    const pool = ESSAYS.filter((e) => e.courseId === courseId && (unitId ? e.unitId === unitId : completed.includes(e.unitId)))
-    if (!pool.length) fail(404, 'NO_QUESTION', '해당 범위의 문항이 없습니다.')
-    // 아직 안 푼 문항 우선
-    const solved = new Set(db.attempts.filter((a) => a.userId === user.id).map((a) => a.question.id))
-    const fresh = pool.filter((e) => !solved.has(e.id))
-    const pick = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))]
-    return essayToQuestion(pick)
-  }, { latency: [600, 1000] }),
+    const { all, remaining } = reviewCandidates(db, user.id, unitId ? [unitId] : completed, completed)
+    if (!all.length) fail(404, 'NO_QUESTION', '해당 범위의 문항이 없습니다.')
+    if (!remaining.length) fail(409, 'NO_REVIEW_QUESTIONS', '이 범위의 문제를 모두 맞혔습니다. 다른 단원을 복습하거나 다음 단원을 학습하세요.')
+    const pick = remaining[Math.floor(Math.random() * remaining.length)]
+    return {
+      question: essayToQuestion(pick.q, pick.unitId),
+      pool: poolStats(db, user.id, all.map((x) => x.q)),
+    } satisfies ReviewQuizResponse
+  }, { latency: [500, 900] }),
 
   route('post', '/quiz-attempts', ['learner'], async ({ db, user, body }) => {
-    const { questionId, answer } = await body<SubmitAnswerRequest>()
-    const essay = ESSAYS.find((e) => e.id === questionId) ?? fail(404, 'NOT_FOUND', '문항을 찾을 수 없습니다.')
-    if (!userCompletedUnits(db, user.id, essay.courseId).includes(essay.unitId)) fail(409, 'UNIT_NOT_COMPLETED', '완료한 단원의 문항만 제출할 수 있습니다.')
+    const { questionId, unitId, mode, answer } = await body<SubmitAnswerRequest>()
+    const essay = findQuestion(questionId) ?? fail(404, 'NOT_FOUND', '문항을 찾을 수 없습니다.')
+    assertEnrolled(user, essay.courseId)
+    if (!unitPool(unitId).some((q) => q.id === questionId)) fail(400, 'QUESTION_NOT_IN_UNIT', '이 단원의 문항이 아닙니다.')
+    if (!isEligible(essay, userCompletedUnits(db, user.id, essay.courseId))) fail(409, 'UNIT_NOT_COMPLETED', '완료한 단원의 문항만 제출할 수 있습니다.')
+    if (mode !== 'basic' && mode !== 'review') fail(400, 'INVALID_MODE', '출제 방식이 올바르지 않습니다.')
     if (!answer?.trim()) fail(400, 'EMPTY_ANSWER', '답안을 입력하세요.')
-    const items = gradeStrict(essay, answer)
+    const items = gradeStrict(essay, answer, unitId)
     const total = items.reduce((s, i) => s + i.earned, 0)
+    const max = essay.rubric.reduce((s, r) => s + r.points, 0)
     const attempt: QuizAttempt = {
       id: nextId(db, 'att'),
       userId: user.id,
-      question: essayToQuestion(essay),
+      question: essayToQuestion(essay, unitId),
       answer,
       items,
       totalScore: total,
-      maxScore: essay.rubric.reduce((s, r) => s + r.points, 0),
+      maxScore: max,
       finalScore: total,
       status: 'graded',
+      mode,
+      correct: total === max,
       submittedAt: now(),
     }
     db.attempts.unshift(attempt)
@@ -208,7 +237,7 @@ export const learnerHandlers = [
       const attempt = db.attempts.find((a) => a.id === attemptId && a.userId === user.id) ?? fail(404, 'NOT_FOUND', '본인의 답안이 아닙니다.')
       if (attempt.appealId) fail(409, 'ALREADY_APPEALED', '이미 이의신청한 답안입니다.')
       if (!reason?.trim()) fail(400, 'EMPTY_REASON', '이의신청 사유를 입력하세요.')
-      const essay = ESSAYS.find((e) => e.id === attempt.question.id)!
+      const essay = findQuestion(attempt.question.id)!
       const id = nextId(db, 'apl')
       const appeal: Appeal = {
         id,
@@ -223,7 +252,7 @@ export const learnerHandlers = [
         originalScore: attempt.totalScore,
         reason,
         // MCP로 답안·채점 내역 조회 → RAG로 근거 검색 → 재평가 → interrupt()
-        aiReview: reviewLenient(essay, attempt.answer, attempt.items),
+        aiReview: reviewLenient(essay, attempt.answer, attempt.items, attempt.question.unitId),
         status: 'pending_instructor',
         createdAt: now(),
       }

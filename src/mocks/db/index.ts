@@ -19,7 +19,8 @@ import type {
   TutorMode,
   VisionEvent,
 } from '@/api/types'
-import { ESSAYS, UNITS } from './content'
+import { UNITS } from './content'
+import { QUESTION_BANK } from './questionBank'
 import { gradeStrict, essayToQuestion, reviewLenient } from '../logic/grading'
 
 export interface HarnessEvent {
@@ -92,7 +93,7 @@ export interface MockDb {
 }
 
 const STORAGE_KEY = 'lms-mock-db'
-const SCHEMA = 3
+const SCHEMA = 4
 
 const now = () => new Date().toISOString()
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -123,36 +124,39 @@ function seed(): MockDb {
     'u-learner-3': {},
   }
 
-  const mkAttempt = (id: string, userId: string, essayId: string, answer: string, minutesAgo: number): QuizAttempt => {
-    const essay = ESSAYS.find((e) => e.id === essayId)!
-    const items = gradeStrict(essay, answer)
+  const mkAttempt = (id: string, userId: string, essayId: string, unitId: string, answer: string, minutesAgo: number): QuizAttempt => {
+    const essay = QUESTION_BANK.find((e) => e.id === essayId)!
+    const items = gradeStrict(essay, answer, unitId)
     const total = items.reduce((s, i) => s + i.earned, 0)
+    const max = essay.rubric.reduce((s, r) => s + r.points, 0)
     return {
       id,
       userId,
-      question: essayToQuestion(essay),
+      question: essayToQuestion(essay, unitId),
       answer,
       items,
       totalScore: total,
-      maxScore: essay.rubric.reduce((s, r) => s + r.points, 0),
+      maxScore: max,
       finalScore: total,
       status: 'graded',
+      mode: 'basic',
+      correct: total === max,
       submittedAt: ago(minutesAgo),
     }
   }
 
   const attempts: QuizAttempt[] = [
-    mkAttempt('att-001', 'u-learner-1', 'q-saa-u1', 'AZ는 서로 격리되어 있어 한 곳의 장애가 다른 곳에 영향을 주지 않습니다. 그래서 멀티 AZ로 여러 AZ에 인스턴스를 나눠 배치합니다.', 3000),
-    mkAttempt('att-002', 'u-learner-1', 'q-saa-u3', '보안 그룹은 인스턴스에 붙고 NACL은 서브넷에 붙습니다. 둘 다 트래픽을 막습니다.', 1500),
-    mkAttempt('att-003', 'u-learner-1', 'q-saa-u2', '필요한 권한만 주는 원칙입니다. EC2에는 IAM 역할을 붙여서 임시 자격 증명을 씁니다.', 900),
-    mkAttempt('att-101', 'u-learner-2', 'q-saa-u1', '한 데이터센터가 멈춰도 다른 곳은 독립적으로 동작합니다. 그래서 서버를 서로 다른 AZ 두 곳에 나눠 둡니다.', 600),
-    mkAttempt('att-102', 'u-learner-2', 'q-kube-u1', '레플리카 개수를 유지해 주고, 무중단으로 버전을 바꿀 수 있습니다.', 400),
+    mkAttempt('att-001', 'u-learner-1', 'q-saa-u1', 'saa-u1', 'AZ는 서로 격리되어 있어 한 곳의 장애가 다른 곳에 영향을 주지 않습니다. 그래서 멀티 AZ로 여러 AZ에 인스턴스를 나눠 배치합니다.', 3000),
+    mkAttempt('att-002', 'u-learner-1', 'q-saa-u3', 'saa-u3', '보안 그룹은 인스턴스에 붙고 NACL은 서브넷에 붙습니다. 둘 다 트래픽을 막습니다.', 1500),
+    mkAttempt('att-003', 'u-learner-1', 'q-saa-u2', 'saa-u2', '필요한 권한만 주는 원칙입니다. EC2에는 IAM 역할을 붙여서 임시 자격 증명을 씁니다.', 900),
+    mkAttempt('att-101', 'u-learner-2', 'q-saa-u1', 'saa-u1', '한 데이터센터가 멈춰도 다른 곳은 독립적으로 동작합니다. 그래서 서버를 서로 다른 AZ 두 곳에 나눠 둡니다.', 600),
+    mkAttempt('att-102', 'u-learner-2', 'q-kube-u1', 'kube-u1', '레플리카 개수를 유지해 주고, 무중단으로 버전을 바꿀 수 있습니다.', 400),
   ]
 
   // 대기 중인 이의신청 2건 (담당 과목 1건, 비담당 과목 1건)
   const mkAppeal = (id: string, attempt: QuizAttempt, userName: string, reason: string, minutesAgo: number): Appeal => {
-    const essay = ESSAYS.find((e) => e.id === attempt.question.id)!
-    const review = reviewLenient(essay, attempt.answer, attempt.items)
+    const essay = QUESTION_BANK.find((e) => e.id === attempt.question.id)!
+    const review = reviewLenient(essay, attempt.answer, attempt.items, attempt.question.unitId)
     attempt.status = 'appealed'
     attempt.appealId = id
     return {

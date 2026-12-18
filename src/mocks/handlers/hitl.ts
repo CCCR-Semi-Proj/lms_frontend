@@ -41,6 +41,7 @@ export const hitlHandlers = [
         if (score === undefined || score < 0 || score > max) fail(400, 'INVALID_SCORE', `정정 점수는 0~${max}점이어야 합니다.`)
         // 성적 정정 MCP 도구 1회 실행
         attempt.finalScore = score!
+        attempt.correct = score === attempt.maxScore // 만점으로 정정되면 정답 → 복습 대상에서 빠짐
         attempt.status = 'corrected'
         appeal.status = 'corrected'
         addAudit(db, { actorId: 'agent', actorName: 'appeal-graph', actorRole: 'agent', action: 'mcp.grade.correct_score', target: attempt.id, approval_id: appeal.id, request_id: ctx.requestId, before: { score: appeal.originalScore }, after: { score } })

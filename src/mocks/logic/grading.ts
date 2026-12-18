@@ -4,15 +4,18 @@
  * "AI가 용어 차이로 점수를 누락 → 재평가로 근거를 찾음" 흐름을 재현한다.
  */
 import type { AiReviewItem, EssayQuestion, GradedItem } from '@/api/types'
-import { UNITS, type SeedEssay } from '../db/content'
+import { UNITS } from '../db/content'
+import type { BankQuestion } from '../db/questionBank'
 
-export function essayToQuestion(e: SeedEssay): EssayQuestion {
-  const unit = UNITS.find((u) => u.id === e.unitId)!
+/** 문제은행 문항을 API 응답 형태로. unitId = 이번에 출제한 단원 */
+export function essayToQuestion(e: BankQuestion, unitId: string): EssayQuestion {
+  const unit = UNITS.find((u) => u.id === unitId)!
   return {
     id: e.id,
     courseId: e.courseId,
-    unitId: e.unitId,
+    unitId,
     unitTitle: unit.title,
+    tags: e.tags,
     prompt: e.prompt,
     maxScore: e.rubric.reduce((s, r) => s + r.points, 0),
     rubric: e.rubric.map(({ id, criterion, points }) => ({ id, criterion, points })),
@@ -31,13 +34,13 @@ function findSentence(answer: string, keywords: string[]) {
   return sentences(answer).find((s) => lower.some((k) => s.toLowerCase().includes(k)))
 }
 
-function unitSource(e: SeedEssay) {
-  const unit = UNITS.find((u) => u.id === e.unitId)!
+function unitSource(unitId: string) {
+  const unit = UNITS.find((u) => u.id === unitId)!
   const sec = unit.sections[unit.sections.length - 1]
   return `${sec.source.title} (${sec.source.docId} v${sec.source.docVersion}) · ${unit.title}`
 }
 
-export function gradeStrict(e: SeedEssay, answer: string): GradedItem[] {
+export function gradeStrict(e: BankQuestion, answer: string, unitId: string): GradedItem[] {
   return e.rubric.map((r) => {
     const sentence = findSentence(answer, r.strict)
     return {
@@ -48,12 +51,12 @@ export function gradeStrict(e: SeedEssay, answer: string): GradedItem[] {
       rationale: sentence
         ? `채점 기준의 핵심 내용을 답안에서 확인했습니다.`
         : `채점 기준에 해당하는 핵심 용어(${r.strict.slice(0, 2).join(', ')})를 답안에서 찾지 못했습니다.`,
-      evidence: { answerSentence: sentence, source: unitSource(e) },
+      evidence: { answerSentence: sentence, source: unitSource(unitId) },
     }
   })
 }
 
-export function reviewLenient(e: SeedEssay, answer: string, original: GradedItem[]) {
+export function reviewLenient(e: BankQuestion, answer: string, original: GradedItem[], unitId: string) {
   const items: AiReviewItem[] = e.rubric.map((r) => {
     const orig = original.find((o) => o.rubricId === r.id)
     const sentence = findSentence(answer, r.lenient)
@@ -65,7 +68,7 @@ export function reviewLenient(e: SeedEssay, answer: string, original: GradedItem
       originalEarned: orig?.earned ?? 0,
       suggestedEarned: suggested,
       matchedSentence: sentence,
-      source: unitSource(e),
+      source: unitSource(unitId),
       reason:
         suggested > (orig?.earned ?? 0)
           ? '채점 기준은 원리를 묻고 특정 용어를 요구하지 않습니다. 답안 문장이 학습 자료의 같은 원리를 설명합니다.'
