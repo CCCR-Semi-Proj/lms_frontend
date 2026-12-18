@@ -90,7 +90,6 @@
 - **API**: `GET /courses`, `GET /courses/:courseId/units`, `GET /units/:unitId`, `POST /units/:unitId/sections/:sectionId/complete`
 - **규칙**
   - 섹션마다 "완료" 버튼이 있다. **단원의 모든 섹션을 완료하면 단원 완료**다(완료 기준).
-  - 섹션마다 원본 문서(`docId`, `docVersion`, 제목)를 표시한다.
   - 수강하지 않는 과목의 단원은 403 `NOT_ENROLLED`.
 - **백엔드가 할 일**: 학습 이력 저장(RDS). 완료 단원 목록은 튜터 검색 범위와 출제 범위의 기준이 되므로 MCP 학습 이력 도구로도 제공한다.
 
@@ -102,7 +101,7 @@
   - 응답: `{ status: 'answered'|'not_found'|'blocked', answer, citations[], block?, safeMessage, usage?, request_id, trace_id, thread_id, ... }`
 - **규칙**
   - **검색 범위 = 완료한 단원 + 지금 보고 있는 단원**(서버 확인). 진행 중인 시험이 있으면 요청 `mode`와 관계없이 시험 정책을 적용하고 완료한 단원만 검색한다. 외부 MCP 검색도 같다.
-  - 답변 아래에 근거 문서(단원·섹션·문서 ID·버전·발췌·점수)를 보여 준다 (R-2).
+  - 답변 아래에 근거 문서(단원·문서 ID·버전·발췌·점수)를 보여 준다 (R-2).
   - 범위 안에서 못 찾으면 "자료에서 찾지 못했다"고 답한다. 미완료 단원에 내용이 있으면 "그 단원을 학습한 뒤 다시 질문하라"고 안내한다.
   - 개인정보가 마스킹되면 모델에 실제로 전달된 질문(`safeMessage`)을 보여 준다.
   - 차단되면 걸린 규칙 번호·이름·사유와 **"잘못 차단됐어요" 신고 버튼**을 보여 준다(→ F-07).
@@ -309,9 +308,10 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
 
 ### F-17 콘텐츠 관리 (C-6, R-1)
 
-- **화면**: `/ops/admin/contents`. 단원 제목 수정(API는 요약도 받음), 자료 업로드(파일명·제목·단원), 문서별 S3 키·버전·처리 상태·청크 수·중복 청크 수·시도 횟수·오류, 실패 건 재처리.
-- **API**: `GET/PATCH /admin/units`, `GET/POST /admin/contents`, `POST /admin/contents/:docId/reprocess`
+- **화면**: `/ops/admin/contents`. 왼쪽에서 단원을 고르면(과목별 목록, 섹션·문서 수와 실패·처리 중 문서 표시) 오른쪽에 그 단원이 나온다. 위쪽에서 제목·요약을 고치고, **섹션 탭**(섹션 목록 표, 행을 누르면 본문 미리보기, JSON 일괄 등록)과 **문서 탭**(그 단원의 문서·임베딩 상태, 자료 업로드)으로 나뉜다. "새 단원"으로 단원을 만든다. 자료 업로드(파일명·제목·단원), 문서별 S3 키·버전·처리 상태·청크 수·중복 청크 수·시도 횟수·오류, 실패 건 재처리.
+- **API**: `GET/POST/PATCH /admin/units`, `GET /admin/units/:id/sections`, `POST /admin/units/:id/sections:import`, `GET/POST /admin/contents`, `POST /admin/contents/:docId/reprocess`
 - **규칙**: 같은 파일명으로 다시 올리면 버전이 오른다. 처리 상태 `processing` → `completed` | `failed`. 처리 중 재처리는 409. 재처리해도 `(doc_id, version, chunk_no)` 기준으로 중복 청크가 생기지 않는다.
+- **단원 생성·섹션 일괄 등록**: 관리자가 단원을 만들고 JSON(`{ sections: [{ key, title, kind, body }] }`)으로 섹션을 넣는다. `key`로 upsert하며 삭제는 하지 않는다. 섹션은 학습 화면용이라 문서·RAG와 무관하다(튜터 근거는 업로드한 문서에서만 찾는다). 화면의 "단원 만들기"·"섹션 일괄 등록" 카드에서 쓴다(JSON 파일 선택 또는 붙여넣기, 예시 버튼 제공). 목에서는 단원·섹션이 메모리에만 추가되어 새로고침하면 사라진다.
 - **목 구현**: 4~5초 뒤 완료로 바뀐다. 파일명에 `fail`이 들어가면 첫 시도는 실패하고 재처리하면 성공한다. 업로드한 문서는 아직 튜터 검색에 반영되지 않는다.
 
 ### F-18 사용자·권한
@@ -324,7 +324,7 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
 
 - **화면**: `/ops/admin/audit`. 누가(사람·에이전트·시스템) 언제 무엇을 바꿨는지, 변경 전후 값, `request_id`, `approval_id`.
 - **API**: `GET /admin/audit-logs` (최근 200건)
-- **남는 행위**: 설정 변경(`user.update`, `unit.update`, `content.upload`, `content.reprocess`, `harness.rule.update`, `model.settings.update`), HITL(`hitl.interrupt`, `hitl.appeal.*`, `hitl.block_report.*`), 에이전트 도구(`mcp.grade.correct_score`, `harness.exception.applied`), 거부(`access.denied`).
+- **남는 행위**: 설정 변경(`user.update`, `unit.create`, `unit.update`, `section.import`, `content.upload`, `content.reprocess`, `harness.rule.update`, `model.settings.update`), HITL(`hitl.interrupt`, `hitl.appeal.*`, `hitl.block_report.*`), 에이전트 도구(`mcp.grade.correct_score`, `harness.exception.applied`), 거부(`access.denied`).
 
 ### F-20 시스템 상태
 
