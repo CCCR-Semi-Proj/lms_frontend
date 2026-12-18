@@ -48,7 +48,7 @@ export function ContentsPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Card title="문서와 임베딩 상태" bodyClassName="p-0" actions={<Button size="sm" variant="ghost" onClick={() => docs.refetch()}><RefreshCw className="size-3.5" /></Button>}>
           {docs.isLoading ? <Spinner /> : (
-            <Table head={['문서', '단원', '버전', '상태', '청크', '중복', '시도', '갱신', '']}>
+            <Table head={['문서', '단원', '버전', '상태', '청크', '시도', '갱신', '']}>
               {docs.data?.map((d) => (
                 <tr key={`${d.docId}-${d.version}`}>
                   <Td>
@@ -60,7 +60,6 @@ export function ContentsPage() {
                   <Td>v{d.version}</Td>
                   <Td><Badge tone={STATUS[d.status][1]}>{STATUS[d.status][0]}</Badge></Td>
                   <Td>{d.chunkCount}</Td>
-                  <Td>{d.duplicateChunks}</Td>
                   <Td>{d.attempts}</Td>
                   <Td className="whitespace-nowrap text-xs text-slate-500">{dateTime(d.updatedAt)}</Td>
                   <Td>
@@ -91,7 +90,7 @@ export function ContentsPage() {
                 <Label>단원</Label>
                 <Select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
                   <option value="">선택</option>
-                  {units.data?.map((u) => <option key={u.id} value={u.id}>[{u.courseId}] {u.order}. {u.title}</option>)}
+                  {units.data?.map((u) => <option key={u.id} value={u.id}>[{u.courseId}] {u.sortOrder}. {u.title}</option>)}
                 </Select>
               </div>
               <ErrorBox error={upload.error} />
@@ -104,7 +103,7 @@ export function ContentsPage() {
             <div className="space-y-2">
               {units.data?.map((u) => (
                 <div key={u.id} className="flex items-center gap-2 text-sm">
-                  <span className="w-12 shrink-0 text-xs text-slate-400">{u.courseId}-{u.order}</span>
+                  <span className="w-12 shrink-0 text-xs text-slate-400">{u.courseId}-{u.sortOrder}</span>
                   <input
                     defaultValue={u.title}
                     onBlur={(e) => e.target.value !== u.title && editUnit.mutate({ id: u.id, t: e.target.value })}

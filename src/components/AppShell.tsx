@@ -106,7 +106,7 @@ function CoursePicker() {
       <Select className="w-auto py-1.5" value={courseId ?? ''} onChange={(e) => setCourseId(e.target.value)}>
         {data.map((c) => (
           <option key={c.id} value={c.id}>
-            {c.code} · {c.title}
+            {c.title}
           </option>
         ))}
       </Select>

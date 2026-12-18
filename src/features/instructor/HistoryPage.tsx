@@ -15,13 +15,13 @@ export function HistoryPage() {
     ...(appeals.data ?? []).filter((a) => a.decision?.decidedBy === user.id).map((a) => ({
       id: a.id, thread: a.threadId, type: '평가', who: a.userName, subject: a.question.prompt,
       status: <AppealStatusBadge status={a.status} />,
-      result: `${a.originalScore} → ${a.decision!.finalScore}점 (AI 제안 ${a.aiReview?.suggestedScore})`,
+      result: `${a.originalScore} → ${a.decision!.decisionScore}점 (AI 제안 ${a.aiReview?.suggestedScore})${a.status === 'pending_instructor' ? ' · 반영 중' : ''}`,
       reason: a.decision!.reason, at: a.decision!.decidedAt,
     })),
     ...(reports.data ?? []).filter((r) => r.decision?.decidedBy === user.id).map((r) => ({
       id: r.id, thread: r.threadId, type: '가드레일', who: r.userName, subject: `"${r.question}"`,
       status: <ReportStatusBadge status={r.status} />,
-      result: `${r.rule.id} · AI ${r.aiClassification?.label}`,
+      result: `${r.rule.id} v${r.rule.version} · AI ${r.aiClassification?.label}${r.status === 'pending_instructor' ? ' · 반영 중' : ''}`,
       reason: r.decision!.reason, at: r.decision!.decidedAt,
     })),
   ].sort((a, b) => b.at.localeCompare(a.at))

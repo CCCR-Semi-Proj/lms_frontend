@@ -113,7 +113,7 @@ export function buildBoard(db: MockDb): VisionBoard {
     candidates.forEach((x) => (counts[x.state] += 1))
     return {
       courseId: c.id,
-      courseTitle: `${c.code} ${c.title}`,
+      courseTitle: c.title,
       candidates,
       counts,
       alarm: { threshold: ALARM_THRESHOLD, triggered: counts.away >= ALARM_THRESHOLD, channel: 'n8n → Slack #exam-proctor' },

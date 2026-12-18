@@ -3,21 +3,44 @@
  * 최초 채점은 핵심 용어 위주(엄격), 이의신청 재평가는 같은 기준을 풀어쓴 표현까지 확인(관대)해
  * "AI가 용어 차이로 점수를 누락 → 재평가로 근거를 찾음" 흐름을 재현한다.
  */
-import type { AiReviewItem, EssayQuestion, GradedItem } from '@/api/types'
-import { UNITS, type SeedEssay } from '../db/content'
+import type { AiReviewItem, EssayQuestion, GradedItem, McqQuestion, Question } from '@/api/types'
+import { UNITS } from '../db/content'
+import type { BankEssay, BankMcq, BankQuestion } from '../db/questionBank'
 
-export function essayToQuestion(e: SeedEssay): EssayQuestion {
-  const unit = UNITS.find((u) => u.id === e.unitId)!
+const unitTitle = (unitId: string) => UNITS.find((u) => u.id === unitId)!.title
+
+/** 서술형 문항을 API 응답 형태로 (인정 조건·채점 키워드는 빼고) */
+export function essayToQuestion(e: BankEssay): EssayQuestion {
   return {
     id: e.id,
-    courseId: e.courseId,
+    questionType: 'essay',
     unitId: e.unitId,
-    unitTitle: unit.title,
+    unitTitle: unitTitle(e.unitId),
     prompt: e.prompt,
-    maxScore: e.rubric.reduce((s, r) => s + r.points, 0),
-    rubric: e.rubric.map(({ id, criterion, points }) => ({ id, criterion, points })),
+    difficulty: e.difficulty,
+    maxScore: e.maxScore,
+    sourceRefs: e.sourceRefs,
+    rubric: e.rubric.map(({ rubricId, criterion, points }) => ({ rubricId, criterion, points })),
   }
 }
+
+/** 객관식 문항을 API 응답 형태로. reveal=true(제출 후)일 때만 정답·해설을 넣는다 */
+export function mcqToQuestion(q: BankMcq, reveal: boolean): McqQuestion {
+  return {
+    id: q.id,
+    questionType: 'mcq',
+    unitId: q.unitId,
+    unitTitle: unitTitle(q.unitId),
+    prompt: q.prompt,
+    difficulty: q.difficulty,
+    maxScore: 1,
+    sourceRefs: q.sourceRefs,
+    choices: q.choices,
+    ...(reveal ? { correctChoice: q.correctChoice, explanation: q.explanation } : {}),
+  }
+}
+
+export const toQuestion = (q: BankQuestion, reveal: boolean): Question => (q.questionType === 'mcq' ? mcqToQuestion(q, reveal) : essayToQuestion(q))
 
 function sentences(answer: string) {
   return answer
@@ -31,42 +54,44 @@ function findSentence(answer: string, keywords: string[]) {
   return sentences(answer).find((s) => lower.some((k) => s.toLowerCase().includes(k)))
 }
 
-function unitSource(e: SeedEssay) {
-  const unit = UNITS.find((u) => u.id === e.unitId)!
+function unitSource(unitId: string) {
+  const unit = UNITS.find((u) => u.id === unitId)!
   const sec = unit.sections[unit.sections.length - 1]
   return `${sec.source.title} (${sec.source.docId} v${sec.source.docVersion}) · ${unit.title}`
 }
 
-export function gradeStrict(e: SeedEssay, answer: string): GradedItem[] {
+export function gradeStrict(e: BankEssay, answer: string): GradedItem[] {
+  const unitId = e.unitId
   return e.rubric.map((r) => {
     const sentence = findSentence(answer, r.strict)
     return {
-      rubricId: r.id,
+      rubricId: r.rubricId,
       criterion: r.criterion,
       points: r.points,
       earned: sentence ? r.points : 0,
       rationale: sentence
         ? `채점 기준의 핵심 내용을 답안에서 확인했습니다.`
         : `채점 기준에 해당하는 핵심 용어(${r.strict.slice(0, 2).join(', ')})를 답안에서 찾지 못했습니다.`,
-      evidence: { answerSentence: sentence, source: unitSource(e) },
+      evidence: { answerSentence: sentence, source: unitSource(unitId) },
     }
   })
 }
 
-export function reviewLenient(e: SeedEssay, answer: string, original: GradedItem[]) {
+export function reviewLenient(e: BankEssay, answer: string, original: GradedItem[]) {
+  const unitId = e.unitId
   const items: AiReviewItem[] = e.rubric.map((r) => {
-    const orig = original.find((o) => o.rubricId === r.id)
+    const orig = original.find((o) => o.rubricId === r.rubricId)
     const sentence = findSentence(answer, r.lenient)
     const suggested = sentence ? r.points : 0
     return {
-      rubricId: r.id,
+      rubricId: r.rubricId,
       criterion: r.criterion,
       points: r.points,
       originalEarned: orig?.earned ?? 0,
       suggestedEarned: suggested,
       matchedSentence: sentence,
-      source: unitSource(e),
-      reason:
+      source: unitSource(unitId),
+      rationale:
         suggested > (orig?.earned ?? 0)
           ? '채점 기준은 원리를 묻고 특정 용어를 요구하지 않습니다. 답안 문장이 학습 자료의 같은 원리를 설명합니다.'
           : suggested === (orig?.earned ?? 0) && suggested === r.points
@@ -75,13 +100,5 @@ export function reviewLenient(e: SeedEssay, answer: string, original: GradedItem
     }
   })
   const suggestedScore = items.reduce((s, i) => s + i.suggestedEarned, 0)
-  const originalScore = original.reduce((s, i) => s + i.earned, 0)
-  return {
-    items,
-    suggestedScore,
-    summary:
-      suggestedScore > originalScore
-        ? `채점 기준별로 학습 자료와 답안을 대조한 결과 ${originalScore}점 → ${suggestedScore}점 정정을 제안합니다.`
-        : `재평가 결과 기존 점수(${originalScore}점) 유지를 제안합니다.`,
-  }
+  return { items, suggestedScore }
 }

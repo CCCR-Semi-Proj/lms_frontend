@@ -73,7 +73,7 @@ export function TutorPanel({ courseId, mode, unitId, examSessionId, examQuestion
               {m.content}
             </div>
           ) : (
-            <AssistantBubble key={i} res={m.response!} report={reports[m.response!.block?.eventId ?? '']} onReport={() => setReporting(m.response!)} />
+            <AssistantBubble key={i} res={m.response!} question={messages[i - 1]?.content ?? ''} report={reports[m.response!.block?.eventId ?? '']} onReport={() => setReporting(m.response!)} />
           ),
         )}
         {ask.isPending && <div className="text-xs text-slate-400">튜터가 자료를 찾는 중…</div>}
@@ -111,7 +111,7 @@ export function TutorPanel({ courseId, mode, unitId, examSessionId, examQuestion
   )
 }
 
-function AssistantBubble({ res, report, onReport }: { res: TutorResponse; report?: BlockReport; onReport: () => void }) {
+function AssistantBubble({ res, question, report, onReport }: { res: TutorResponse; question: string; report?: BlockReport; onReport: () => void }) {
   if (res.status === 'blocked' && res.block) {
     return (
       <div className="mr-4 rounded-xl rounded-tl-sm border border-rose-200 bg-rose-50 p-3 text-sm">
@@ -144,7 +144,7 @@ function AssistantBubble({ res, report, onReport }: { res: TutorResponse; report
   return (
     <div className="mr-4 rounded-xl rounded-tl-sm bg-slate-100 p-3 text-sm">
       <p className="whitespace-pre-wrap text-slate-800">{res.answer}</p>
-      {res.maskedMessage && <p className="mt-2 text-[11px] text-amber-700">개인정보 마스킹 적용: "{res.maskedMessage}"</p>}
+      {res.safeMessage !== question && <p className="mt-2 text-[11px] text-amber-700">개인정보 마스킹 적용: "{res.safeMessage}"</p>}
       {res.citations.length > 0 && (
         <div className="mt-2 space-y-1.5">
           <div className="text-[11px] font-semibold text-slate-500">근거 문서</div>
@@ -154,7 +154,7 @@ function AssistantBubble({ res, report, onReport }: { res: TutorResponse; report
                 <FileText className="size-3" /> {c.unitTitle} › {c.sectionTitle}
                 <span className="ml-auto font-mono text-slate-400">{c.docId} v{c.docVersion} · {c.score.toFixed(2)}</span>
               </div>
-              <div className="mt-0.5 text-xs text-slate-600">{c.snippet}</div>
+              <div className="mt-0.5 text-xs text-slate-600">{c.excerpt}</div>
             </div>
           ))}
         </div>

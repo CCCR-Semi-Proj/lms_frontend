@@ -10,7 +10,7 @@ import type {
   UploadContentRequest,
 } from '@/api/types'
 import { UNITS } from '../db/content'
-import { addAudit, now, type MockDb } from '../db'
+import { addAudit, courseIdsOf, now, toAdminUser, type MockDb } from '../db'
 import { buildBoard } from '../logic/vision'
 import { fail, route } from './util'
 
@@ -29,7 +29,6 @@ function tickContents(db: MockDb) {
         d.error = undefined
         // (doc_id, version, chunk_no) 기준 upsert → 재처리해도 중복 청크 없음
         if (!d.chunkCount) d.chunkCount = 8 + Math.floor(Math.random() * 6)
-        d.duplicateChunks = 0
       }
       d.updatedAt = now()
       delete d.processingUntil
@@ -39,20 +38,23 @@ function tickContents(db: MockDb) {
 
 export const adminHandlers = [
   /* ---------- 사용자·권한 ---------- */
-  route('get', '/admin/users', [...ADMIN], ({ db }) => db.users),
+  route('get', '/admin/users', [...ADMIN], ({ db }) => db.users.map((u) => toAdminUser(db, u))),
 
   route('patch', '/admin/users/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
     const target = db.users.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '사용자가 없습니다.')
     const req = await body<UpdateUserRequest>()
-    const before = { role: target.role, courseIds: target.courseIds, active: target.active }
-    Object.assign(target, req)
-    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'user.update', target: target.id, request_id: requestId, before, after: req })
-    return target
+    const before = { role: target.role, courseIds: courseIdsOf(db, target.id), active: target.active }
+    if (req.role !== undefined) target.role = req.role
+    if (req.active !== undefined) target.active = req.active
+    // COURSE_MEMBERSHIPS를 요청한 목록으로 바꾼다
+    if (req.courseIds) db.memberships = [...db.memberships.filter((m) => m.userId !== target.id), ...req.courseIds.map((courseId) => ({ userId: target.id, courseId }))]
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'user.update', targetId: target.id, request_id: requestId, before, after: req })
+    return toAdminUser(db, target)
   }),
 
   route('get', '/admin/permissions', [...ADMIN], () =>
     [
-      { role: 'learner', apis: ['GET /courses', 'GET /units/*', 'POST /tutor/ask', 'POST /quizzes/generate', 'POST /quiz-attempts', 'POST /appeals', 'POST /block-reports', 'POST /exams/sessions', 'POST /vision/events', 'GET /learners/{본인}/progress'], mcpTools: ['learning_history.get_completed_units (본인)', 'question_bank.get_question'] },
+      { role: 'learner', apis: ['GET /courses', 'GET /units/*', 'POST /tutor/ask', 'POST /units/{id}/quiz-sets', 'POST /quiz-sets/{id}/submit', 'POST /quiz-attempts', 'POST /appeals', 'POST /block-reports', 'POST /exams/sessions', 'POST /vision/events', 'GET /learners/{본인}/progress'], mcpTools: ['learning_history.get_completed_units (본인)', 'question_bank.get_question'] },
       { role: 'instructor', apis: ['GET /hitl/appeals (담당 과목)', 'GET /hitl/block-reports (담당 과목)', 'POST /hitl/appeals/{id}/decision', 'POST /hitl/block-reports/{id}/decision'], mcpTools: ['grade.get_attempt (배정 건)', 'grade.correct_score (승인 후 그래프가 실행)'] },
       { role: 'admin', apis: ['/admin/*'], mcpTools: ['content.reprocess', 'harness.update_rule'] },
     ] satisfies RolePermission[],
@@ -62,7 +64,7 @@ export const adminHandlers = [
   route('get', '/admin/units', [...ADMIN], ({ db }) =>
     UNITS.map<AdminUnit>((u) => {
       const o = db.units.find((x) => x.id === u.id)
-      return { id: u.id, courseId: u.courseId, order: u.order, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length }
+      return { id: u.id, courseId: u.courseId, sortOrder: u.sortOrder, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length }
     }),
   ),
 
@@ -73,8 +75,8 @@ export const adminHandlers = [
     const before = { title: o?.title ?? u.title, summary: o?.summary ?? u.summary }
     if (!o) db.units.push((o = { id: u.id, title: u.title, summary: u.summary }))
     Object.assign(o, req)
-    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.update', target: u.id, request_id: requestId, before, after: req })
-    return { ...o, courseId: u.courseId, order: u.order, sectionCount: u.sections.length, docCount: 0 }
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.update', targetId: u.id, request_id: requestId, before, after: req })
+    return { ...o, courseId: u.courseId, sortOrder: u.sortOrder, sectionCount: u.sections.length, docCount: 0 }
   }),
 
   route('get', '/admin/contents', [...ADMIN], ({ db }) => {
@@ -100,13 +102,12 @@ export const adminHandlers = [
       s3Key: `s3://lms-content-raw/${unit.courseId}/${docId}/v${version}${req.fileName.match(/\.[^.]+$/)?.[0] ?? ''}`,
       status: 'processing' as const,
       chunkCount: 0,
-      duplicateChunks: 0,
       attempts: 1,
       updatedAt: now(),
       processingUntil: Date.now() + 5000,
     }
     db.contents.unshift(doc)
-    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'content.upload', target: `${docId} v${version}`, request_id: requestId, after: { s3Key: doc.s3Key } })
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'content.upload', targetId: `${docId} v${version}`, request_id: requestId, after: { s3Key: doc.s3Key } })
     return doc
   }),
 
@@ -117,7 +118,7 @@ export const adminHandlers = [
     doc.attempts += 1
     doc.processingUntil = Date.now() + 4000
     doc.updatedAt = now()
-    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'content.reprocess', target: `${doc.docId} v${doc.version}`, request_id: requestId })
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'content.reprocess', targetId: `${doc.docId} v${doc.version}`, request_id: requestId })
     return doc
   }),
 
@@ -131,13 +132,20 @@ export const adminHandlers = [
     if (req.enabled !== undefined) r.enabled = req.enabled
     if (req.thresholdValue !== undefined) {
       if (!r.threshold) fail(400, 'NO_THRESHOLD', '기준값이 없는 규칙입니다.')
-      r.threshold!.value = req.thresholdValue
+      r.threshold = { ...r.threshold!, value: req.thresholdValue }
     }
+    // 기존 버전 행은 바꾸지 않고 새 버전(HARNESS_RULE_VERSIONS)을 추가한다. 다음 요청부터 새 버전이 적용된다
     r.version += 1
     r.updatedAt = now()
     r.updatedBy = user.name
-    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'harness.rule.update', target: r.id, request_id: requestId, before, after: { enabled: r.enabled, threshold: r.threshold?.value, version: r.version } })
+    db.ruleVersions.push({ ruleId: r.id, version: r.version, stage: r.stage, name: r.name, description: r.description, enabled: r.enabled, threshold: r.threshold, updatedAt: r.updatedAt, updatedBy: user.name })
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'harness.rule.update', targetType: 'harness_rule', targetId: r.id, request_id: requestId, before, after: { enabled: r.enabled, threshold: r.threshold?.value, version: r.version } })
     return r
+  }),
+
+  route('get', '/admin/harness/rules/:id/versions', [...ADMIN], ({ db, params }) => {
+    if (!db.rules.some((r) => r.id === params.id)) fail(404, 'NOT_FOUND', '규칙이 없습니다.')
+    return db.ruleVersions.filter((v) => v.ruleId === params.id).sort((a, b) => b.version - a.version)
   }),
 
   route('get', '/admin/harness/review-queue', [...ADMIN], ({ db }) =>
@@ -170,7 +178,7 @@ export const adminHandlers = [
     }
     if (req.perLearnerDailyTokenLimit !== undefined) s.perLearnerDailyTokenLimit = req.perLearnerDailyTokenLimit
     s.configVersion += 1
-    addAudit(db, { actorId: user.id, actorName: user.name, actorRole: user.role, action: 'model.settings.update', target: 'model_settings', request_id: requestId, before, after: { features: s.features, perLearnerDailyTokenLimit: s.perLearnerDailyTokenLimit, configVersion: s.configVersion } })
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'model.settings.update', targetId: 'model_settings', request_id: requestId, before, after: { features: s.features, perLearnerDailyTokenLimit: s.perLearnerDailyTokenLimit, configVersion: s.configVersion } })
     return s
   }),
 
@@ -179,8 +187,8 @@ export const adminHandlers = [
 
   route('get', '/admin/evals/dashboard', [...ADMIN], ({ db }) => {
     const done = db.appeals.filter((a) => a.decision)
-    const changed = done.filter((a) => a.decision!.finalScore !== a.originalScore).length
-    const agree = done.filter((a) => a.aiReview && a.aiReview.suggestedScore === a.decision!.finalScore).length
+    const changed = done.filter((a) => a.decision!.decisionScore !== a.originalScore).length
+    const agree = done.filter((a) => a.aiReview && a.aiReview.suggestedScore === a.decision!.decisionScore).length
     return {
       runAt: '2026-12-16T09:00:00.000Z',
       rows: [

@@ -1,129 +1,246 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquareWarning, Sparkles } from 'lucide-react'
+import { Check, ListChecks, MessageSquareWarning, PenLine, X } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { appealApi, learningApi, quizApi } from '@/api/endpoints'
-import type { Appeal, EssayQuestion, QuizAttempt } from '@/api/types'
+import { isFullScore, type Appeal, type Question, type QuizAttempt, type SubmitAnswerItem, type UnitQuizSession } from '@/api/types'
 import { AppealStatusBadge } from '@/components/status'
-import { Badge, Button, Card, ErrorBox, Ids, Label, PageHeader, Select, Spinner, Textarea } from '@/components/ui'
-import { dateTime } from '@/lib/format'
+import { Badge, Button, Card, cn, Empty, ErrorBox, Ids, Label, PageHeader, Select, Spinner, Textarea } from '@/components/ui'
+import { dateTime, pct } from '@/lib/format'
 import { useCourseId } from './useCourseId'
 
+/**
+ * 단원 문제 풀기 (ERD: UNIT_QUIZ_SESSIONS · UNIT_QUIZ_SESSION_ITEMS · QUIZ_ATTEMPTS).
+ * 완료한 단원의 문제은행에서 최대 20문항(객관식 + 서술형 최대 2개)으로 회차를 만든다.
+ * 서술형은 채점 기준별 점수·근거를 보여 주고 이의신청을 받는다(A-4).
+ */
 export function QuizPage() {
   const courseId = useCourseId()
   const [params] = useSearchParams()
   const [unitId, setUnitId] = useState(params.get('unitId') ?? '')
-  const [question, setQuestion] = useState<EssayQuestion | null>(null)
-  const [answer, setAnswer] = useState('')
-  const [result, setResult] = useState<QuizAttempt | null>(null)
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const qc = useQueryClient()
 
   const units = useQuery({ queryKey: ['units', courseId], queryFn: () => learningApi.units(courseId), enabled: !!courseId })
-  const attempts = useQuery({ queryKey: ['attempts'], queryFn: quizApi.myAttempts })
-  const appeals = useQuery({ queryKey: ['appeals'], queryFn: appealApi.mine })
+  const sessions = useQuery({ queryKey: ['quiz-sessions'], queryFn: quizApi.sessions })
+  const current = useQuery({ queryKey: ['quiz-session', sessionId], queryFn: () => quizApi.session(sessionId!), enabled: !!sessionId })
   const completed = units.data?.filter((u) => u.completed) ?? []
+  const selected = units.data?.find((u) => u.id === unitId)
+  const courseSessions = sessions.data?.filter((s) => units.data?.some((u) => u.id === s.unitId)) ?? []
 
-  const gen = useMutation({
-    mutationFn: () => quizApi.generate({ courseId, unitId: unitId || undefined }),
-    onSuccess: (q) => {
-      setQuestion(q)
-      setAnswer('')
-      setResult(null)
+  const start = useMutation({
+    mutationFn: () => quizApi.startSession(unitId),
+    onSuccess: (s) => {
+      qc.setQueryData(['quiz-session', s.id], s)
+      qc.invalidateQueries({ queryKey: ['quiz-sessions'] })
+      setSessionId(s.id)
     },
   })
-  const submit = useMutation({
-    mutationFn: () => quizApi.submit({ questionId: question!.id, answer }),
-    onSuccess: (a) => {
-      setResult(a)
-      qc.invalidateQueries({ queryKey: ['attempts'] })
-      qc.invalidateQueries({ queryKey: ['progress'] })
-    },
-  })
-
-  const appealOf = (a: QuizAttempt) => appeals.data?.find((x) => x.attemptId === a.id)
 
   return (
     <>
-      <PageHeader title="AI가 질문하기" desc="내가 완료한 단원에서만 서술형 문항이 출제됩니다. 항목별 배점·득점과 채점 근거를 확인하고, 이의가 있으면 신청하세요." />
+      <PageHeader
+        title="단원 문제 풀기"
+        desc="완료한 단원의 문제은행에서 최대 20문항(객관식 + 서술형 최대 2개)을 무작위로 냅니다. 이미 맞힌 문제는 뒤로 밀려 잘 나오지 않습니다."
+      />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="space-y-4">
-          <Card title="출제 범위">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-4">
+          <Card title="단원 선택">
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-60 flex-1">
                 <Label hint={`(완료 ${completed.length}개 단원)`}>단원</Label>
                 <Select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-                  <option value="">완료한 단원 전체</option>
+                  <option value="">단원을 고르세요</option>
                   {units.data?.map((u) => (
                     <option key={u.id} value={u.id} disabled={!u.completed}>
-                      {u.order}. {u.title} {u.completed ? '' : '(미완료)'}
+                      {u.sortOrder}. {u.title} {u.completed ? '' : '(미완료)'}
                     </option>
                   ))}
                 </Select>
               </div>
-              <Button loading={gen.isPending} onClick={() => gen.mutate()}>
-                <Sparkles className="size-4" /> 문제 받기
+              <Button loading={start.isPending} disabled={!selected?.completed} onClick={() => start.mutate()}>
+                <PenLine className="size-4" /> 문제 받기
               </Button>
             </div>
-            <ErrorBox error={gen.error} className="mt-3" />
+            <ErrorBox error={start.error} className="mt-3" />
           </Card>
 
-          {question && (
-            <Card title={<span>서술형 · {question.unitTitle}</span>} actions={<Badge tone="blue">{question.maxScore}점</Badge>}>
-              <p className="font-medium leading-7">{question.prompt}</p>
-              <div className="mt-3 rounded-lg bg-slate-50 p-3">
-                <div className="mb-1 text-xs font-semibold text-slate-500">채점 기준</div>
-                <ul className="space-y-0.5 text-sm text-slate-600">
-                  {question.rubric.map((r) => (
-                    <li key={r.id}>
-                      · {r.criterion} <span className="text-slate-400">({r.points}점)</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              {!result && (
-                <>
-                  <Textarea className="mt-3" rows={5} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="답안을 작성하세요" />
-                  <div className="mt-2 flex justify-end">
-                    <Button disabled={!answer.trim()} loading={submit.isPending} onClick={() => submit.mutate()}>
-                      제출하고 채점받기
-                    </Button>
-                  </div>
-                  <ErrorBox error={submit.error} />
-                </>
-              )}
-            </Card>
-          )}
-
-          {result && <AttemptResult attempt={result} appeal={appealOf(result)} />}
+          {sessionId && current.isLoading && <Spinner />}
+          <ErrorBox error={current.error} />
+          {current.data && (current.data.submittedAt ? <SessionResult session={current.data} /> : <SessionSolver key={current.data.id} session={current.data} />)}
         </div>
 
-        <Card title="내 답안 기록" bodyClassName="p-0">
-          {attempts.isLoading && <Spinner />}
+        <Card title="내 풀이 기록" bodyClassName="p-0">
+          {sessions.isLoading && <Spinner />}
+          {sessions.data && !courseSessions.length && <div className="p-4"><Empty>아직 푼 회차가 없습니다.</Empty></div>}
           <ul className="divide-y divide-slate-100">
-            {attempts.data?.map((a) => {
-              const ap = appealOf(a)
-              return (
-                <li key={a.id}>
-                  <button className="w-full px-4 py-3 text-left hover:bg-slate-50" onClick={() => { setResult(a); setQuestion(a.question) }}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium">{a.question.unitTitle}</span>
-                      <span className="shrink-0 text-sm font-semibold">
-                        {a.finalScore !== a.totalScore && <span className="mr-1 text-xs text-slate-400 line-through">{a.totalScore}</span>}
-                        {a.finalScore}/{a.maxScore}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
-                      {dateTime(a.submittedAt)} {ap && <AppealStatusBadge status={ap.status} />}
-                    </div>
-                  </button>
-                </li>
-              )
-            })}
+            {courseSessions.map((s) => (
+              <li key={s.id}>
+                <button className={cn('w-full px-4 py-3 text-left hover:bg-slate-50', s.id === sessionId && 'bg-brand-50')} onClick={() => setSessionId(s.id)}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium">{s.unitTitle} · {s.roundNo}회차</span>
+                    {s.submittedAt ? <span className="shrink-0 text-sm font-semibold">{pct(s.accuracy ?? 0)}</span> : <Badge tone="amber">풀이 중</Badge>}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    {s.itemCount}문항 · {dateTime(s.submittedAt ?? s.startedAt)}
+                  </div>
+                </button>
+              </li>
+            ))}
           </ul>
         </Card>
       </div>
     </>
+  )
+}
+
+/** 진행 중인 회차: 객관식은 보기 선택, 서술형은 답안 입력 */
+function SessionSolver({ session }: { session: UnitQuizSession }) {
+  const [answers, setAnswers] = useState<Record<string, number | string>>({})
+  const qc = useQueryClient()
+  // 답한 문항만 보낸다. 빈 서술형은 보내지 않는다(미응답)
+  const payload: SubmitAnswerItem[] = session.items.flatMap(({ question: q }): SubmitAnswerItem[] => {
+    const a = answers[q.id]
+    if (q.questionType === 'mcq') return typeof a === 'number' ? [{ questionId: q.id, chosenChoice: a }] : []
+    return typeof a === 'string' && a.trim() ? [{ questionId: q.id, answer: a }] : []
+  })
+  const submit = useMutation({
+    mutationFn: () => quizApi.submit(session.id, { answers: payload }),
+    onSuccess: (s) => {
+      qc.setQueryData(['quiz-session', s.id], s)
+      qc.invalidateQueries({ queryKey: ['quiz-sessions'] })
+      qc.invalidateQueries({ queryKey: ['attempts'] })
+      qc.invalidateQueries({ queryKey: ['progress'] })
+    },
+  })
+  return (
+    <Card title={<span className="flex items-center gap-1.5"><ListChecks className="size-4" /> {session.unitTitle} · {session.roundNo}회차 · {session.items.length}문항</span>}>
+      <ol className="space-y-5">
+        {session.items.map(({ position, question: q }) => (
+          <li key={q.id}>
+            <ItemHeader position={position} question={q} />
+            {q.questionType === 'mcq' ? (
+              <div className="mt-2 space-y-1.5">
+                {q.choices.map((c, i) => (
+                  <label key={i} className={cn('flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm', answers[q.id] === i ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50')}>
+                    <input type="radio" className="mt-1" name={q.id} checked={answers[q.id] === i} onChange={() => setAnswers((a) => ({ ...a, [q.id]: i }))} />
+                    <span>{i + 1}. {c}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <>
+                <ul className="mt-2 space-y-0.5 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                  {q.rubric.map((r) => (
+                    <li key={r.rubricId}>· {r.criterion} <span className="text-slate-400">({r.points}점)</span></li>
+                  ))}
+                </ul>
+                <Textarea className="mt-2" rows={4} value={(answers[q.id] as string) ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} placeholder="답안을 작성하세요" />
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+      <div className="sticky bottom-0 mt-5 flex items-center justify-between gap-3 border-t border-slate-100 bg-white pt-3">
+        <span className="text-sm text-slate-600">{payload.length} / {session.items.length} 답함</span>
+        <Button
+          loading={submit.isPending}
+          onClick={() => {
+            const left = session.items.length - payload.length
+            if (left > 0 && !confirm(`${left}문항에 답하지 않았습니다. 답하지 않은 문항은 0점으로 처리됩니다. 제출할까요?`)) return
+            submit.mutate()
+          }}
+        >
+          제출하고 채점받기
+        </Button>
+      </div>
+      <ErrorBox error={submit.error} className="mt-2" />
+    </Card>
+  )
+}
+
+function ItemHeader({ position, question, attempt, submitted }: { position: number; question: Question; attempt?: QuizAttempt; submitted?: boolean }) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className="mt-0.5 w-6 shrink-0 text-sm font-semibold text-slate-400">{position}.</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {question.questionType === 'essay' && <Badge tone="violet">서술형 {question.maxScore}점</Badge>}
+          {submitted &&
+            (!attempt ? (
+              <Badge>미응답</Badge>
+            ) : isFullScore(attempt) ? (
+              <Badge tone="green"><Check className="size-3" /> 정답</Badge>
+            ) : (
+              <Badge tone="red"><X className="size-3" /> {question.questionType === 'essay' ? `${attempt.finalScore}/${attempt.maxScore}점` : '오답'}</Badge>
+            ))}
+        </div>
+        <p className="mt-1 font-medium leading-7">{question.prompt}</p>
+      </div>
+    </div>
+  )
+}
+
+/** 제출한 회차: 요약, 객관식 정답·해설, 서술형 채점 결과와 이의신청 */
+function SessionResult({ session }: { session: UnitQuizSession }) {
+  const r = session.result!
+  const appeals = useQuery({ queryKey: ['appeals'], queryFn: appealApi.mine })
+  const attemptOf = (qid: string) => session.attempts?.find((a) => a.question.id === qid)
+  return (
+    <div className="space-y-4">
+      <Card title={`채점 결과 · ${session.unitTitle} ${session.roundNo}회차`} actions={<span className="text-lg font-bold">{pct(r.accuracy)}</span>}>
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div className="rounded-lg bg-slate-50 p-3">
+            <div className="text-xs text-slate-500">객관식</div>
+            <div className="text-lg font-semibold">{r.mcq.correct} / {r.mcq.total} 정답</div>
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3">
+            <div className="text-xs text-slate-500">서술형 (최종 점수)</div>
+            <div className="text-lg font-semibold">{r.essay.total ? `${r.essay.score} / ${r.essay.maxScore}점` : '—'}</div>
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3">
+            <div className="text-xs text-slate-500">답한 문항</div>
+            <div className="text-lg font-semibold">{r.answered} / {session.items.length}</div>
+          </div>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">서술형 점수는 이의신청으로 정정되면 여기에도 반영됩니다. 맞힌 문제는 다음 회차에서 뒤로 밀립니다.</p>
+      </Card>
+
+      <Card title="문항별 결과">
+        <ol className="space-y-5">
+          {session.items.map(({ position, question: q }) => {
+            const a = attemptOf(q.id)
+            return (
+              <li key={q.id}>
+                <ItemHeader position={position} question={q} attempt={a} submitted />
+                {q.questionType === 'mcq' && (
+                  <div className="ml-8 mt-2 space-y-1.5">
+                    {q.choices.map((c, i) => (
+                      <div
+                        key={i}
+                        className={cn(
+                          'rounded-lg border px-3 py-1.5 text-sm',
+                          i === q.correctChoice ? 'border-emerald-300 bg-emerald-50' : i === a?.chosenChoice ? 'border-rose-300 bg-rose-50' : 'border-slate-200 text-slate-500',
+                        )}
+                      >
+                        {i + 1}. {c} {i === q.correctChoice && <span className="text-xs font-semibold text-emerald-700">정답</span>} {i === a?.chosenChoice && i !== q.correctChoice && <span className="text-xs font-semibold text-rose-700">내 선택</span>}
+                      </div>
+                    ))}
+                    <div className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">해설: {q.explanation}</div>
+                  </div>
+                )}
+                {q.questionType === 'essay' && a && (
+                  <div className="ml-8 mt-2">
+                    <AttemptResult attempt={a} appeal={appeals.data?.find((x) => x.attemptId === a.id)} />
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      </Card>
+    </div>
   )
 }
 
@@ -143,7 +260,7 @@ function AttemptResult({ attempt, appeal }: { attempt: QuizAttempt; appeal?: App
         {attempt.answer}
       </div>
       <div className="space-y-2">
-        {attempt.items.map((it) => (
+        {attempt.gradedItems?.map((it) => (
           <div key={it.rubricId} className="rounded-lg border border-slate-200 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-medium">{it.criterion}</span>
@@ -173,7 +290,7 @@ function AppealForm({ attempt }: { attempt: QuizAttempt }) {
       qc.invalidateQueries({ queryKey: ['attempts'] })
     },
   })
-  if (attempt.finalScore === attempt.maxScore) return <p className="text-sm text-emerald-700">만점입니다 🎉</p>
+  if (isFullScore(attempt)) return <p className="text-sm text-emerald-700">만점입니다. 이 문항은 다음 세트에서 뒤로 밀립니다.</p>
   if (!open)
     return (
       <Button variant="secondary" onClick={() => setOpen(true)}>
@@ -211,10 +328,13 @@ export function AppealStatus({ appeal }: { appeal: Appeal }) {
           담당 강사가 검토 중입니다. 결정 전까지 기존 점수 {appeal.originalScore}점이 유지됩니다.
         </div>
       )}
+      {appeal.decision && appeal.status === 'pending_instructor' && (
+        <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">강사가 결정했습니다. 점수에 반영하는 중입니다.</div>
+      )}
       {appeal.decision && (
         <div className={appeal.decision.action === 'correct' ? 'rounded-lg bg-emerald-50 p-3' : 'rounded-lg bg-slate-100 p-3'}>
           <div className="font-medium">
-            {appeal.decision.action === 'correct' ? `점수 정정: ${appeal.originalScore}점 → ${appeal.decision.finalScore}점` : `기존 점수 유지: ${appeal.decision.finalScore}점`}
+            {appeal.decision.action === 'correct' ? `점수 정정: ${appeal.originalScore}점 → ${appeal.decision.decisionScore}점` : `기존 점수 유지: ${appeal.decision.decisionScore}점`}
           </div>
           <div className="mt-1 text-xs text-slate-600">강사 사유: {appeal.decision.reason}</div>
           <div className="mt-0.5 text-[11px] text-slate-400">

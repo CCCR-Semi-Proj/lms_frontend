@@ -2,11 +2,13 @@ import type { ISODateString, Role } from './common'
 import type { BoardState } from './exam'
 
 /* ---------- 사용자·권한 ---------- */
+/** ERD: USERS (+ COURSE_MEMBERSHIPS). password_hash는 응답에 넣지 않는다 */
 export interface AdminUser {
   id: string
   name: string
   email: string
   role: Role
+  /** COURSE_MEMBERSHIPS에서 계산: 수강생은 수강 과목, 강사는 담당 과목 */
   courseIds: string[]
   active: boolean
   lastLoginAt?: ISODateString
@@ -14,6 +16,7 @@ export interface AdminUser {
 
 export interface UpdateUserRequest {
   role?: Role
+  /** 주면 COURSE_MEMBERSHIPS를 이 목록으로 바꾼다 */
   courseIds?: string[]
   active?: boolean
 }
@@ -27,6 +30,7 @@ export interface RolePermission {
 /* ---------- 콘텐츠 ---------- */
 export type ContentStatus = 'uploaded' | 'processing' | 'completed' | 'failed'
 
+/** 문서 버전 한 건 (ERD: DOCUMENTS + DOCUMENT_VERSIONS, chunkCount = DOCUMENT_CHUNKS 수) */
 export interface ContentDocument {
   docId: string
   fileName: string
@@ -38,7 +42,6 @@ export interface ContentDocument {
   s3Key: string
   status: ContentStatus
   chunkCount: number
-  duplicateChunks: number
   error?: string
   attempts: number
   updatedAt: ISODateString
@@ -53,7 +56,7 @@ export interface UploadContentRequest {
 export interface AdminUnit {
   id: string
   courseId: string
-  order: number
+  sortOrder: number
   title: string
   summary: string
   sectionCount: number
@@ -63,6 +66,11 @@ export interface AdminUnit {
 /* ---------- 하네스 규칙 ---------- */
 export type HarnessStage = 'pre' | 'post' | 'limit'
 
+/**
+ * 규칙의 현재 버전 (ERD: HARNESS_RULES + 최신 HARNESS_RULE_VERSIONS).
+ * blockCount·falsePositiveCount·confirmedFalsePositives는 저장 값이 아니라
+ * HARNESS_EVENTS·BLOCK_REPORTS를 rule_id로(버전 구분 없이) 집계한 값이다.
+ */
 export interface HarnessRule {
   id: string
   stage: HarnessStage
@@ -76,9 +84,24 @@ export interface HarnessRule {
   confirmedFalsePositives: number
   version: number
   updatedAt: ISODateString
+  /** 변경한 관리자 이름. 시스템 초기값이면 system */
   updatedBy: string
 }
 
+/** 규칙 변경 이력 한 건 (ERD: HARNESS_RULE_VERSIONS) */
+export interface HarnessRuleVersion {
+  ruleId: string
+  version: number
+  stage: HarnessStage
+  name: string
+  description: string
+  enabled: boolean
+  threshold?: { label: string; value: number; unit?: string }
+  updatedAt: ISODateString
+  updatedBy: string
+}
+
+/** 수정하면 기존 행을 바꾸지 않고 새 버전을 추가한다 */
 export interface UpdateRuleRequest {
   enabled?: boolean
   thresholdValue?: number
@@ -91,8 +114,11 @@ export interface RuleReviewItem {
   recentReports: { reportId: string; question: string; decidedAt: ISODateString }[]
 }
 
+/** ERD: SECURITY_INCIDENTS */
 export interface SecurityIncident {
   id: string
+  /** 관련 HARNESS_EVENTS.event_id */
+  eventId?: string
   type: 'prompt_injection' | 'pii_leak' | 'system_anomaly'
   severity: 'low' | 'medium' | 'high'
   userId?: string
@@ -120,17 +146,26 @@ export interface UpdateModelSettingsRequest {
 }
 
 /* ---------- 감사 로그 ---------- */
+/** ERD: AUDIT_LOGS. before/after에는 비밀번호 등 비밀값을 넣지 않는다 */
 export interface AuditLog {
   id: string
-  actorId: string
+  /** 실제 사용자면 USERS.user_id, 시스템·에이전트면 없음 */
+  actorUserId?: string
   actorName: string
   actorRole: Role | 'system' | 'agent'
   action: string
-  target: string
+  targetType?: string
+  targetId?: string
   before?: unknown
   after?: unknown
-  request_id?: string
+  request_id: string
+  trace_id?: string
+  thread_id?: string
+  exam_session_id?: string
   approval_id?: string
+  approvalType?: 'appeal' | 'block_report'
+  /** 강사 결정으로 그래프를 재개할 때 전달한 액션 요약 */
+  resume?: { action: string; thread_id: string; subjectId: string }
   createdAt: ISODateString
 }
 

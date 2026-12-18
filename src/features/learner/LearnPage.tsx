@@ -32,7 +32,7 @@ function UnitList() {
       <PageHeader
         title="내 학습"
         desc={`단원 ${list.length}개 중 ${done}개 완료. 단원의 모든 섹션을 완료하면 그 단원에서 AI 문제가 출제됩니다.`}
-        actions={next && <Link to={`/learn/${next.id}`}><Button>이어서 학습하기 · {next.order}단원</Button></Link>}
+        actions={next && <Link to={`/learn/${next.id}`}><Button>이어서 학습하기 · {next.sortOrder}단원</Button></Link>}
       />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.map((u) => {
@@ -40,7 +40,7 @@ function UnitList() {
           return (
             <Link key={u.id} to={`/learn/${u.id}`} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-500">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-400">{u.order}단원</span>
+                <span className="text-xs font-semibold text-slate-400">{u.sortOrder}단원</span>
                 {u.completed ? <Badge tone="green">완료</Badge> : rate > 0 ? <Badge tone="blue">학습 중</Badge> : <Badge>시작 전</Badge>}
               </div>
               <div className="mt-1 font-semibold group-hover:text-brand-700">{u.title}</div>
@@ -89,7 +89,7 @@ function UnitView({ unitId }: { unitId: string }) {
           <ChevronLeft className="size-3.5" /> 단원 목록
         </Link>
         <div>
-          <div className="text-xs text-slate-400">{u.order}단원</div>
+          <div className="text-xs text-slate-400">{u.sortOrder}단원</div>
           <div className="font-semibold">{u.title}</div>
         </div>
         <ProgressBar value={u.completedSectionIds.length / u.sectionCount} tone={u.completed ? 'green' : 'brand'} />
