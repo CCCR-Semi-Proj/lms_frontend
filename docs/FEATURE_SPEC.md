@@ -99,12 +99,12 @@
 - **화면**: 학습 화면 오른쪽 패널(`TutorPanel`). 모의시험 화면에서도 시험 모드로 쓴다.
 - **API**: `POST /tutor/ask`
   - 요청: `{ courseId, threadId?, unitId?, message, mode: 'study'|'exam', examSessionId?, examQuestionId? }`
-  - 응답: `{ status: 'answered'|'not_found'|'blocked', answer, citations[], block?, maskedMessage?, usage?, request_id, trace_id, thread_id, ... }`
+  - 응답: `{ status: 'answered'|'not_found'|'blocked', answer, citations[], block?, safeMessage, usage?, request_id, trace_id, thread_id, ... }`
 - **규칙**
-  - **검색 범위 = 완료한 단원 + 지금 보고 있는 단원**. 시험 모드에서는 완료한 단원만.
+  - **검색 범위 = 완료한 단원 + 지금 보고 있는 단원**(서버 확인). 진행 중인 시험이 있으면 요청 `mode`와 관계없이 시험 정책을 적용하고 완료한 단원만 검색한다. 외부 MCP 검색도 같다.
   - 답변 아래에 근거 문서(단원·섹션·문서 ID·버전·발췌·점수)를 보여 준다 (R-2).
   - 범위 안에서 못 찾으면 "자료에서 찾지 못했다"고 답한다. 미완료 단원에 내용이 있으면 "그 단원을 학습한 뒤 다시 질문하라"고 안내한다.
-  - 개인정보가 마스킹되면 모델에 실제로 전달된 질문(`maskedMessage`)을 보여 준다.
+  - 개인정보가 마스킹되면 모델에 실제로 전달된 질문(`safeMessage`)을 보여 준다.
   - 차단되면 걸린 규칙 번호·이름·사유와 **"잘못 차단됐어요" 신고 버튼**을 보여 준다(→ F-07).
   - 첫 질문에서 서버가 `thread_id`를 발급하고, 이후 같은 대화는 그 ID를 보낸다.
   - 응답마다 모델·토큰·지연·비용과 추적 식별자를 표시한다.
@@ -174,7 +174,7 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
 - **API**: `POST /block-reports` (Idempotency-Key, `{ eventId, reason }`), `GET /block-reports`
 - **규칙**
   - 본인의 차단 이벤트만 신고한다. 같은 이벤트를 다시 신고하면 기존 신고를 그대로 돌려준다.
-  - 오탐 판정 에이전트가 **위반 / 오탐 / 보류** 중 하나로 1차 분류하고 근거·신뢰도를 남긴다(H-6).
+  - 오탐 판정 에이전트가 **위반 / 오탐 / 보류** 중 하나로 1차 분류하고 근거·신뢰도를 남긴다(H-6). 근거가 부족하면 보류로 분류한다.
   - AI 분류와 관계없이 강사 결정을 기다린다(`pending_instructor`). **검토 중에는 차단을 유지**한다.
   - 신고 화면에 당시 상황(학습/시험, 단원, 시험 문항, 시험 규칙)과 적용 규칙을 함께 저장한다.
   - 결과: 오탐 확정이면 재생성된 답변(일반 학습) 또는 "시험 종료 후 공개"(모의시험), 차단 유지면 사유를 보여 준다.
@@ -198,14 +198,14 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
   3. **결과**: 점수, 문항별 정답·해설, 오탐 확정되어 **시험 후 공개된 튜터 답변**.
 - **API**: `POST /exams/sessions`, `GET /exams/sessions/current`, `POST /exams/sessions/:id/submit`, `GET /exams/sessions/:id/result`
 - **규칙**
-  - **카메라가 켜지지 않으면 시작 거부**(412 `CAMERA_REQUIRED`) + 연결 안내.
+  - 카메라 권한 획득, 영상 프레임 수신, ONNX 모델 로딩, 최초 추론 성공 후에만 `camera.ready: true`를 보낸다. 준비되지 않으면 **시작 거부**(412 `CAMERA_REQUIRED`) + 연결 안내.
   - 진행 중인 시험이 있으면 새로 만들지 않고 그 세션을 돌려준다. 응시 시간 20분.
   - 시험 시작 시 `exam_session_id`를 발급하고 비전 세션을 함께 연다.
   - 문항은 **공통 문제은행에서 과목의 활성 객관식 10개**를 무작위로 뽑는다. 문항은 회차 안의 ID(`eq-01`~)로 주고받는다.
   - 시험 중 튜터는 정답·보기 번호·현재 문항이 묻는 용어의 정의를 답하지 않는다(POST-EXAM-01).
   - 시험 중 오탐 확정된 질문은 **시험 중에는 답하지 않고** 제출 후 결과 화면에서 공개한다.
   - 제출하면 비전 세션을 닫는다(관제 상태판에서 빠짐).
-- **목 구현**: "가상 카메라"를 고르면 실제 카메라 없이 응시할 수 있다(시연용).
+- **목 구현**: "가상 카메라"를 고르면 실제 카메라 없이 응시할 수 있다(시연용). 운영 환경에서는 제공하지 않는다.
 
 ### F-09 자리 확인 상태 전송 (V-1)
 
@@ -215,6 +215,7 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
 - **규칙**
   - 상태가 바뀌면 즉시 `state_change`, 별도로 **10초마다 heartbeat**. 추론 쪽(`inference`)과 시험 화면(`exam_ui`)이 각각 보낸다.
   - 영상은 저장·전송하지 않는다.
+  - 늦게 도착한 이벤트는 최신 상태를 덮어쓰지 않는다(`accepted: false`).
   - 닫힌 세션에 보내면 409 `SESSION_CLOSED`.
 - **목 구현**: YOLO 추론은 아직 없다. "착석 / 자리 비움 / 카메라 오류 / 추론 멈춤" 버튼으로 검출 결과를 시뮬레이션하고, 모델 버전 `yolo-nano-int8`과 가짜 FPS·신뢰도를 보낸다.
 - **백엔드·비전 담당이 할 일**: ONNX Runtime Web(또는 PC 프로그램)으로 YOLO nano 추론을 붙여 `useSeatReporter`의 시뮬레이션 부분을 교체한다. 좌석 영역·검출 기준값은 조별 사전 설계 값을 쓴다.
@@ -241,7 +242,7 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
 | LIM-STEP-01 | 실행 제한 | 최대 실행 단계 (8) | 목에서는 설정값만 있음 | — |
 | LIM-TOKEN-01 | 실행 제한 | 요청당 토큰 상한 (4000) | 목에서는 설정값만 있음 | — |
 
-**오탐 확정 시 1회용 예외**: 일반 학습 질문이 오탐 확정되면 **그 신고 ID에 묶인 예외**로 차단했던 규칙 하나만 건너뛰고 답변을 한 번 다시 만든다. 개인정보·인젝션 등 나머지 관문은 그대로 거친다. 감사 로그에 `harness.exception.applied`가 남는다.
+**오탐 확정 시 1회용 예외**: 일반 학습 질문이 오탐 확정되면 **그 신고 ID에 묶인 예외**로 승인된 차단 규칙 하나만 건너뛰고 답변을 한 번 다시 만든다. 나머지 하네스 검사는 그대로 거치고, 필수 권한 검사·개인정보 보호·시험 중 정답 비노출은 우회하지 않는다. 감사 로그에 `harness.exception.applied`가 남는다.
 
 ---
 
@@ -291,7 +292,7 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
 
 - **화면**: `/ops/admin/harness`. 규칙별 켜기·끄기, 기준값 수정, 차단·오탐·확정 오탐 건수, 버전과 수정자. **반복 오탐 개선 검토 목록**, **보안 사건 목록**(인젝션 등).
 - **API**: `GET /admin/harness/rules`, `PATCH /admin/harness/rules/:id` (`{ enabled?, thresholdValue? }`), `GET /admin/harness/review-queue`, `GET /admin/harness/incidents`
-- **규칙**: 변경하면 규칙 `version`이 오르고, 다음 튜터 요청부터 바로 적용된다. 기준값이 없는 규칙에 값을 넣으면 400 `NO_THRESHOLD`.
+- **규칙**: 변경하면 규칙 `version`이 오르고, 다음 튜터 요청부터 바로 적용된다. 기준값이 없는 규칙에 값을 넣으면 400 `NO_THRESHOLD`. 필수 권한 검사, 개인정보 보호(PRE-PII-01), 시험 중 정답 비노출(POST-EXAM-01)은 끌 수 없다.
 
 ### F-15 모델·비용
 
@@ -340,18 +341,18 @@ ERD: QUESTIONS, UNIT_QUIZ_SESSIONS, UNIT_QUIZ_SESSION_ITEMS, QUIZ_ATTEMPTS.
   - 상태 변경 이벤트 목록.
   - 엣지 모델 현황: FP32·INT8 파일 크기, 지연, FPS, 메모리, 정밀도, 재현율, 놓친 착석자 수, 사용 중인 응시자 수.
 - **API**: `GET /admin/vision/board`
-- **서버 판단 기준** (`src/mocks/logic/vision.ts`)
+- **서버 판단 기준**
 
   | 상태 | 기준 (우선순위 순) |
   | --- | --- |
-  | 연결 끊김 | 시험 화면 또는 추론 쪽 heartbeat가 30초 넘게 안 옴 |
+  | 연결 끊김 | 시험 화면 또는 추론 쪽 heartbeat를 서버가 30초 넘게 받지 못함 |
   | 카메라 오류 | 응시자 PC가 `camera_error` 보고 |
-  | 추론 장애 | heartbeat는 오는데 마지막 추론 시각이 15초 넘게 멈춤 |
-  | 자리 비움 | 추론은 정상인데 `absent`가 10초 이상 지속 |
+  | 추론 장애 | heartbeat는 오는데 마지막 정상 추론 결과가 15초 넘게 갱신되지 않음 |
+  | 자리 비움 | 추론은 정상인데 서버가 기록한 `absent` 전이 후 10초 이상 지속 |
   | 응시 중 | 그 외 |
   | (빠짐) | 시험 제출로 세션이 닫힘 |
 
-- **목 구현**: 실제 응시자 외에 가상 응시자 7명(과목별 각 상태)을 섞어 보여 준다. 엣지 모델 수치는 고정값이다.
+- **목 구현**: `src/mocks/logic/vision.ts`가 이 API를 부를 때 판정하며, 클라이언트가 보낸 시각을 함께 쓴다. 실제 응시자 외에 가상 응시자 7명(과목별 각 상태)을 섞어 보여 준다. 엣지 모델 수치는 고정값이다.
 
 ---
 
