@@ -2,22 +2,34 @@
  * 문제은행 객관식 문항 (직접 작성. 유료 교재·공식 문제 원문 미포함 — R-3)
  * answer는 0부터 센 보기 번호다. 서버에만 있고 풀이 제출 전에는 응답에 넣지 않는다.
  */
-import type { BankChoice } from './questionBank'
+import type { BankMcq } from './questionBank'
+import { defaultSourceRefs } from './sourceRefs'
 
-const mc = (id: string, courseId: string, tags: string[], prompt: string, choices: string[], answer: number, explanation: string): BankChoice => ({
-  type: 'choice',
-  id,
-  courseId,
-  tags,
-  prompt,
-  choices,
-  answer,
-  explanation,
-})
-const saa = (id: string, tags: string[], prompt: string, choices: string[], answer: number, explanation: string) => mc(id, 'saa', tags, prompt, choices, answer, explanation)
-const kube = (id: string, tags: string[], prompt: string, choices: string[], answer: number, explanation: string) => mc(id, 'kube', tags, prompt, choices, answer, explanation)
+/** 작성 편의를 위한 태그 → 소속 단원 (첫 태그 기준) */
+const TAG_UNIT: Record<string, string> = {
+  'global-infra': 'saa-u1', iam: 'saa-u2', vpc: 'saa-u3', 'ha-compute': 'saa-u4', s3: 'saa-u5', rds: 'saa-u6', 'k8s-workload': 'kube-u1',
+}
 
-export const CHOICE_QUESTIONS: BankChoice[] = [
+const mc = (id: string, tags: string[], prompt: string, choices: string[], correctChoice: number, explanation: string, keyTerms?: string[]): BankMcq => {
+  const unitId = TAG_UNIT[tags[0]]
+  return {
+    questionType: 'mcq',
+    id,
+    unitId,
+    prompt,
+    choices,
+    correctChoice,
+    explanation,
+    maxScore: 1,
+    isActive: true,
+    sourceRefs: defaultSourceRefs(unitId),
+    privateGradingMaterial: keyTerms ? { keyTerms } : undefined,
+  }
+}
+const saa = mc
+const kube = mc
+
+export const MCQ_QUESTIONS: BankMcq[] = [
   /* ---------- 1단원: 글로벌 인프라 ---------- */
   saa('c-u1-01', ['global-infra'], '가용 영역(AZ)에 대한 설명으로 옳은 것은?', ['리전 하나에는 AZ가 하나만 있다', 'AZ는 하나 이상의 데이터센터로 이루어지며 서로 물리적으로 떨어져 있다', 'AZ는 엣지 로케이션과 같은 뜻이다', 'AZ끼리는 네트워크로 연결되지 않는다'], 1, 'AZ는 리전 안에서 전원·네트워크가 분리된 데이터센터 묶음이고, AZ끼리는 지연이 짧은 전용망으로 연결된다.'),
   saa('c-u1-02', ['global-infra'], '리전을 고를 때 가장 먼저 확인할 요소가 아닌 것은?', ['사용자와의 거리', '데이터 보관 규정', '필요한 서비스 제공 여부', '리전 이름의 알파벳 순서'], 3, '거리(지연), 규정, 서비스 제공 여부, 요금이 리전 선택 기준이다.'),
@@ -148,4 +160,11 @@ export const CHOICE_QUESTIONS: BankChoice[] = [
   kube('c-k-07', ['k8s-workload'], '한 번 실행하고 끝나는 작업에 알맞은 리소스는?', ['Deployment', 'Job', 'DaemonSet', 'Service'], 1, 'Job은 완료될 때까지 파드를 실행한다.'),
   kube('c-k-08', ['k8s-workload'], '모든 노드에 파드를 하나씩 띄우는 리소스는?', ['DaemonSet', 'Deployment', 'StatefulSet', 'Job'], 0, '로그 수집기·모니터링 에이전트에 DaemonSet을 쓴다.'),
   kube('c-k-09', ['k8s-workload'], '파드 수를 3개로 늘리는 명령은?', ['kubectl scale deployment api --replicas=3', 'kubectl expose', 'kubectl logs', 'kubectl apply -f pod.yaml'], 0, 'scale로 복제본 수를 바꾼다(운영에서는 Git의 매니페스트를 고친다).'),
+
+  /* ---------- 모의시험에도 자주 쓰던 문항 (정의를 물으면 정답 노출 우려가 있는 용어 포함) ---------- */
+  saa('ex-saa-1', ['global-infra'], '가용 영역(AZ)에 대한 설명으로 옳은 것은?', ['여러 리전을 묶은 단위이다', '한 리전 안에서 전력·네트워크가 분리된 데이터센터 묶음이다', '콘텐츠를 캐시하는 엣지 위치이다', 'VPC 하나에 하나만 만들 수 있다'], 1, 'AZ는 리전 안에서 물리적으로 격리된 하나 이상의 데이터센터다.', ['가용 영역', 'az']),
+  saa('ex-saa-2', ['iam'], 'EC2의 애플리케이션이 S3에 접근할 때 가장 안전한 자격 증명 방식은?', ['액세스 키를 코드에 넣는다', '루트 계정 키를 사용한다', 'IAM 역할을 인스턴스 프로파일로 연결한다', '버킷을 퍼블릭으로 연다'], 2, '인스턴스 프로파일로 연결한 IAM 역할은 임시 자격 증명을 자동으로 교체한다.', ['인스턴스 프로파일']),
+  saa('ex-saa-3', ['vpc'], '서브넷 단위로 적용되고 상태를 저장하지 않는 방화벽은?', ['보안 그룹', '네트워크 ACL', 'AWS WAF', 'Shield'], 1, '네트워크 ACL은 서브넷 단위의 stateless 방화벽이다.', ['네트워크 acl', 'nacl']),
+  saa('ex-saa-4', ['rds'], 'RDS에서 읽기 트래픽을 분산하려면 무엇을 사용하는가?', ['Multi-AZ 대기 인스턴스', '읽기 전용 복제본', '수동 스냅샷', '파라미터 그룹'], 1, 'Multi-AZ 대기 인스턴스는 읽기에 쓰지 않는다. 읽기 분산은 읽기 전용 복제본이다.', ['읽기 전용 복제본']),
+  saa('ex-saa-5', ['s3'], '자주 접근하지 않지만 즉시 읽어야 하는 데이터에 알맞은 S3 클래스는?', ['S3 Standard-IA', 'S3 Glacier Deep Archive', 'EBS gp3', 'S3 Express One Zone'], 0, 'Standard-IA는 저장 단가가 낮고 밀리초 단위로 읽을 수 있다.', ['standard-ia']),
 ]

@@ -15,7 +15,7 @@ export function ProgressPage() {
   if (q.isLoading) return <Spinner />
   if (q.error) return <ErrorBox error={q.error} />
   const p = q.data!
-  const chart = p.units.map((u) => ({ name: `${u.order}단원`, 진도율: Math.round(u.progressRate * 100), 정답률: u.quizAccuracy === null ? 0 : Math.round(u.quizAccuracy * 100) }))
+  const chart = p.units.map((u) => ({ name: `${u.sortOrder}단원`, 진도율: Math.round(u.progressRate * 100), 정답률: u.quizAccuracy === null ? 0 : Math.round(u.quizAccuracy * 100) }))
 
   return (
     <>
@@ -47,7 +47,7 @@ export function ProgressPage() {
               <tr key={u.unitId}>
                 <Td>
                   <Link to={`/learn/${u.unitId}`} className="hover:text-brand-700">
-                    {u.order}. {u.title}
+                    {u.sortOrder}. {u.title}
                   </Link>
                 </Td>
                 <Td className="w-40">

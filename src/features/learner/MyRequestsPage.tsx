@@ -68,10 +68,11 @@ function ReportCard({ r }: { r: BlockReport }) {
             <Ids ids={{ request_id: r.regenerated.request_id }} />
           </div>
         )}
-        {r.releaseAfterExam && !r.regenerated && (
-          <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">
-            {r.examEnded ? '시험이 끝났습니다. 모의시험 결과 화면에서 해설과 함께 답변을 확인하세요.' : '모의시험 중에는 답하지 않습니다. 시험이 끝난 뒤 해설과 함께 공개됩니다.'}
-          </div>
+        {r.decision && r.status === 'pending_instructor' && (
+          <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">강사 결정을 반영하는 중입니다. 잠시 뒤 다시 확인하세요.</div>
+        )}
+        {r.status === 'false_positive' && r.context.mode === 'exam' && !r.releasedAt && (
+          <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">모의시험 중에는 답하지 않습니다. 시험이 끝난 뒤 해설과 함께 공개됩니다.</div>
         )}
         <Ids ids={{ approval_id: r.id, thread_id: r.threadId, event_id: r.eventId }} />
       </div>

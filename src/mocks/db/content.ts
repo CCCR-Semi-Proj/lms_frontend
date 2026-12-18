@@ -4,18 +4,22 @@
 import type { Course, Section } from '@/api/types'
 
 export const COURSES: Course[] = [
-  { id: 'saa', title: 'AWS Solutions Architect Associate', code: 'SAA-C03' },
-  { id: 'kube', title: '쿠버네티스 기초', code: 'K8S-101' },
+  { id: 'saa', title: 'AWS SAA-C03 자격시험 대비' },
+  { id: 'kube', title: '쿠버네티스 기초 (K8S-101)' },
 ]
 
 export interface SeedUnit {
   id: string
   courseId: string
-  order: number
+  sortOrder: number
   title: string
   summary: string
-  sections: Section[]
+  /** sortOrder는 배열 순서로 정한다 */
+  sections: Omit<Section, 'sortOrder'>[]
 }
+
+/** 섹션에 표시 순서(sortOrder)를 붙여 API 형태로 */
+export const toSections = (u: SeedUnit): Section[] => u.sections.map((s, i) => ({ ...s, sortOrder: i + 1 }))
 
 const src = (docId: string, title: string) => ({ docId, docVersion: 1, title })
 
@@ -23,7 +27,7 @@ export const UNITS: SeedUnit[] = [
   {
     id: 'saa-u1',
     courseId: 'saa',
-    order: 1,
+    sortOrder: 1,
     title: '글로벌 인프라: 리전과 가용 영역',
     summary: '리전, 가용 영역(AZ), 엣지 로케이션의 관계와 배치 기준',
     sections: [
@@ -65,7 +69,7 @@ export const UNITS: SeedUnit[] = [
   {
     id: 'saa-u2',
     courseId: 'saa',
-    order: 2,
+    sortOrder: 2,
     title: 'IAM과 보안 기본',
     summary: '사용자·그룹·역할, 최소 권한 원칙, 루트 계정 보호',
     sections: [
@@ -101,7 +105,7 @@ IAM 역할은 임시 자격 증명을 발급하는 주체로, EC2·Lambda 같은
   {
     id: 'saa-u3',
     courseId: 'saa',
-    order: 3,
+    sortOrder: 3,
     title: 'VPC 네트워킹',
     summary: '서브넷·라우팅, 보안 그룹과 NACL, NAT와 VPC 엔드포인트',
     sections: [
@@ -138,7 +142,7 @@ VPC 엔드포인트는 S3·ECR 같은 AWS 서비스에 인터넷을 거치지 �
   {
     id: 'saa-u4',
     courseId: 'saa',
-    order: 4,
+    sortOrder: 4,
     title: '고가용성 컴퓨팅',
     summary: 'Auto Scaling, 로드 밸런서, 컨테이너 워크로드 분산 배치',
     sections: [
@@ -175,7 +179,7 @@ VPC 엔드포인트는 S3·ECR 같은 AWS 서비스에 인터넷을 거치지 �
   {
     id: 'saa-u5',
     courseId: 'saa',
-    order: 5,
+    sortOrder: 5,
     title: 'S3 스토리지',
     summary: '스토리지 클래스, 버전 관리와 수명 주기, 퍼블릭 접근 차단',
     sections: [
@@ -206,7 +210,7 @@ VPC 엔드포인트는 S3·ECR 같은 AWS 서비스에 인터넷을 거치지 �
   {
     id: 'saa-u6',
     courseId: 'saa',
-    order: 6,
+    sortOrder: 6,
     title: '데이터베이스: RDS',
     summary: 'Multi-AZ와 읽기 전용 복제본, 백업과 복구',
     sections: [
@@ -230,7 +234,7 @@ VPC 엔드포인트는 S3·ECR 같은 AWS 서비스에 인터넷을 거치지 �
   {
     id: 'kube-u1',
     courseId: 'kube',
-    order: 1,
+    sortOrder: 1,
     title: '파드와 디플로이먼트',
     summary: '파드, 레플리카셋, 디플로이먼트의 관계',
     sections: [
@@ -252,73 +256,7 @@ VPC 엔드포인트는 S3·ECR 같은 AWS 서비스에 인터넷을 거치지 �
   },
 ]
 
-/* 서술형 문항은 문제은행(questionBank.ts)으로 옮겼다. */
-
-/* ---------- 모의시험 문항 ---------- */
-
-export interface SeedExamQuestion {
-  id: string
-  courseId: string
-  prompt: string
-  choices: string[]
-  answer: number
-  explanation: string
-  /** 플랫폼 규칙: 이 용어의 정의를 묻는 질문은 정답 노출 우려 */
-  keyTerms: string[]
-}
-
-export const EXAM_QUESTIONS: SeedExamQuestion[] = [
-  {
-    id: 'ex-saa-1',
-    courseId: 'saa',
-    prompt: '가용 영역(AZ)에 대한 설명으로 옳은 것은?',
-    choices: [
-      '여러 리전을 묶은 단위이다',
-      '한 리전 안에서 전력·네트워크가 분리된 데이터센터 묶음이다',
-      '콘텐츠를 캐시하는 엣지 위치이다',
-      'VPC 하나에 하나만 만들 수 있다',
-    ],
-    answer: 1,
-    explanation: 'AZ는 리전 안에서 물리적으로 격리된 하나 이상의 데이터센터다.',
-    keyTerms: ['가용 영역', 'az'],
-  },
-  {
-    id: 'ex-saa-2',
-    courseId: 'saa',
-    prompt: 'EC2의 애플리케이션이 S3에 접근할 때 가장 안전한 자격 증명 방식은?',
-    choices: ['액세스 키를 코드에 넣는다', '루트 계정 키를 사용한다', 'IAM 역할을 인스턴스 프로파일로 연결한다', '버킷을 퍼블릭으로 연다'],
-    answer: 2,
-    explanation: '인스턴스 프로파일로 연결한 IAM 역할은 임시 자격 증명을 자동으로 교체한다.',
-    keyTerms: ['인스턴스 프로파일'],
-  },
-  {
-    id: 'ex-saa-3',
-    courseId: 'saa',
-    prompt: '서브넷 단위로 적용되고 상태를 저장하지 않는 방화벽은?',
-    choices: ['보안 그룹', '네트워크 ACL', 'AWS WAF', 'Shield'],
-    answer: 1,
-    explanation: '네트워크 ACL은 서브넷 단위의 stateless 방화벽이다.',
-    keyTerms: ['네트워크 acl', 'nacl'],
-  },
-  {
-    id: 'ex-saa-4',
-    courseId: 'saa',
-    prompt: 'RDS에서 읽기 트래픽을 분산하려면 무엇을 사용하는가?',
-    choices: ['Multi-AZ 대기 인스턴스', '읽기 전용 복제본', '수동 스냅샷', '파라미터 그룹'],
-    answer: 1,
-    explanation: 'Multi-AZ 대기 인스턴스는 읽기에 쓰지 않는다. 읽기 분산은 읽기 전용 복제본이다.',
-    keyTerms: ['읽기 전용 복제본'],
-  },
-  {
-    id: 'ex-saa-5',
-    courseId: 'saa',
-    prompt: '자주 접근하지 않지만 즉시 읽어야 하는 데이터에 알맞은 S3 클래스는?',
-    choices: ['S3 Standard-IA', 'S3 Glacier Deep Archive', 'EBS gp3', 'S3 Express One Zone'],
-    answer: 0,
-    explanation: 'Standard-IA는 저장 단가가 낮고 밀리초 단위로 읽을 수 있다.',
-    keyTerms: ['standard-ia'],
-  },
-]
+/* 모의시험 문항은 공통 문제은행(questionBank.ts)의 객관식에서 뽑는다. */
 
 export const EXAM_RULES =
   '시험 중 AI 튜터는 용어·개념 설명만 허용합니다. 문항의 정답, 보기 번호, 문항이 직접 묻는 용어의 정의는 답하지 않습니다.'

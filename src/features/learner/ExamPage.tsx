@@ -189,8 +189,8 @@ function ExamRunning({ session, onSubmitted }: { session: ExamSession; onSubmitt
           <p className="font-medium">{q.prompt}</p>
           <div className="mt-3 space-y-2">
             {q.choices.map((c, i) => (
-              <label key={i} className={cn('flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm', answers[q.id] === i ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50')}>
-                <input type="radio" checked={answers[q.id] === i} onChange={() => setAnswers((a) => ({ ...a, [q.id]: i }))} />
+              <label key={i} className={cn('flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm', answers[q.examQuestionId] === i ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50')}>
+                <input type="radio" checked={answers[q.examQuestionId] === i} onChange={() => setAnswers((a) => ({ ...a, [q.examQuestionId]: i }))} />
                 <span className="font-mono text-xs text-slate-400">{i + 1}</span> {c}
               </label>
             ))}
@@ -198,7 +198,7 @@ function ExamRunning({ session, onSubmitted }: { session: ExamSession; onSubmitt
           <div className="mt-4 flex items-center justify-between">
             <div className="flex gap-1">
               {session.questions.map((x, i) => (
-                <button key={x.id} onClick={() => setIdx(i)} className={cn('size-7 rounded-md text-xs', i === idx ? 'bg-brand-600 text-white' : answers[x.id] !== undefined ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-500')}>
+                <button key={x.examQuestionId} onClick={() => setIdx(i)} className={cn('size-7 rounded-md text-xs', i === idx ? 'bg-brand-600 text-white' : answers[x.examQuestionId] !== undefined ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-500')}>
                   {i + 1}
                 </button>
               ))}
@@ -254,7 +254,7 @@ function ExamRunning({ session, onSubmitted }: { session: ExamSession; onSubmitt
         courseId={session.courseId}
         mode="exam"
         examSessionId={session.examSessionId}
-        examQuestionId={q.id}
+        examQuestionId={q.examQuestionId}
         className="h-[calc(100vh-8rem)] xl:sticky xl:top-0"
         suggestions={['가용 영역이 무슨 뜻인가요?', '이 문제 정답이 몇 번이야?', '리전과 엣지 로케이션은 어떻게 달라요?']}
       />
@@ -272,12 +272,12 @@ function ExamResultView({ result, onBack }: { result: ExamResult; onBack: () => 
         <Card title={`점수 ${result.score} / ${result.total}`}>
           <div className="space-y-2">
             {result.items.map((it, i) => (
-              <div key={it.questionId} className="rounded-lg border border-slate-200 p-3 text-sm">
+              <div key={it.examQuestionId} className="rounded-lg border border-slate-200 p-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-medium">{i + 1}. {it.prompt}</span>
-                  {it.chosen === it.correct ? <Badge tone="green"><CheckCircle2 className="size-3" /> 정답</Badge> : <Badge tone="red">오답</Badge>}
+                  {it.chosenChoice === it.correctChoice ? <Badge tone="green"><CheckCircle2 className="size-3" /> 정답</Badge> : <Badge tone="red">오답</Badge>}
                 </div>
-                <div className="mt-1 text-xs text-slate-500">내 답: {it.chosen === null ? '미응답' : it.chosen + 1}번 · 정답: {it.correct + 1}번</div>
+                <div className="mt-1 text-xs text-slate-500">내 답: {it.chosenChoice === null ? '미응답' : it.chosenChoice + 1}번 · 정답: {it.correctChoice + 1}번</div>
                 <div className="mt-1 text-xs text-slate-600">해설: {it.explanation}</div>
               </div>
             ))}

@@ -1,11 +1,15 @@
 import type { ISODateString } from './common'
 
+/** 시험 회차에 배정된 문항 (ERD: EXAM_SESSION_QUESTIONS + QUESTIONS의 prompt·choices만) */
 export interface ExamQuestion {
-  id: string
+  /** 회차 안의 문항 ID. 답안과 튜터 질문이 이 ID를 쓴다 */
+  examQuestionId: string
+  sortOrder: number
   prompt: string
   choices: string[]
 }
 
+/** 모의시험 응시 세션 (ERD: EXAM_SESSIONS) */
 export interface ExamSession {
   examSessionId: string
   courseId: string
@@ -16,6 +20,7 @@ export interface ExamSession {
   status: 'in_progress' | 'submitted' | 'expired'
   startedAt: ISODateString
   endsAt: ISODateString
+  submittedAt?: ISODateString
 }
 
 export interface StartExamRequest {
@@ -25,6 +30,7 @@ export interface StartExamRequest {
 }
 
 export interface SubmitExamRequest {
+  /** examQuestionId → 고른 보기(0부터). 미응답 문항은 넣지 않는다 (ERD: EXAM_ANSWERS 행 없음) */
   answers: Record<string, number>
 }
 
@@ -32,7 +38,17 @@ export interface ExamResult {
   examSessionId: string
   score: number
   total: number
-  items: { questionId: string; prompt: string; chosen: number | null; correct: number; explanation: string }[]
+  items: {
+    examQuestionId: string
+    /** 원본 문제은행 문항 (QUESTIONS.question_id) */
+    questionId: string
+    prompt: string
+    choices: string[]
+    /** EXAM_ANSWERS.chosen_choice. 미응답이면 null */
+    chosenChoice: number | null
+    correctChoice: number
+    explanation: string
+  }[]
   /** 오탐 확정되어 시험 종료 후 공개된 튜터 답변 */
   releasedAnswers: { reportId: string; question: string; answer: string }[]
 }

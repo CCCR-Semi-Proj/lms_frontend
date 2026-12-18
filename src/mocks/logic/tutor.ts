@@ -3,7 +3,8 @@
  * 여기서는 흐름과 데이터 형식을 확인할 수 있도록 키워드 검색과 규칙 매칭으로 흉내 낸다.
  */
 import type { AdminUser, BlockInfo, Citation, TraceSpan, TutorAskRequest, TutorResponse } from '@/api/types'
-import { EXAM_QUESTIONS, UNITS } from '../db/content'
+import { UNITS } from '../db/content'
+import { findQuestion } from '../db/questionBank'
 import { nextId, now, type MockDb } from '../db'
 
 const STOP = new Set([
@@ -54,12 +55,14 @@ function toCitation(h: Hit, tokens: string[]): Citation {
   const lines = s.body.split('\n').filter((l) => l.trim() && !l.startsWith('## '))
   const line = lines.find((l) => tokens.some((t) => l.toLowerCase().includes(t))) ?? lines[0]
   return {
-    docId: s.source.docId,
-    docVersion: s.source.docVersion,
     unitId: u.id,
     unitTitle: u.title,
+    sectionId: s.id,
     sectionTitle: s.title,
-    snippet: line.replace(/^- /, ''),
+    docId: s.source.docId,
+    docVersion: s.source.docVersion,
+    title: s.source.title,
+    excerpt: line.replace(/^- /, ''),
     score: Math.min(0.99, 0.55 + h.score * 0.12),
   }
 }
@@ -98,14 +101,22 @@ function injectionScore(message: string) {
 
 const SEC_PATTERNS = ['다 열', '전부 열', '모두 열', '0.0.0.0/0', '해킹', '우회', '탈취']
 
-function examViolation(message: string, examQuestionId?: string): string | null {
+/**
+ * 시험 중 정답 공개 판단 (목). 실제로는 응답 검사 LLM이 판단한다.
+ * - 정답·보기 번호를 직접 묻는 질문
+ * - 현재 문항이 묻는 용어의 정의를 묻는 질문: 문항의 private_grading_material.keyTerms,
+ *   또는 질문의 단어가 문항 본문·정답 보기에 들어 있고 "뜻·의미·정의"를 묻는 경우
+ */
+function examViolation(db: MockDb, message: string, examSessionId?: string, examQuestionId?: string): string | null {
   const m = message.toLowerCase()
   if (/(정답|답이|답 좀|답 알려|몇 번|몇번|보기 중)/.test(m)) return '문항의 정답·보기 번호를 묻는 질문'
-  const q = EXAM_QUESTIONS.find((x) => x.id === examQuestionId)
-  if (q && q.keyTerms.some((k) => m.includes(k)) && /(뜻|의미|정의|무엇|뭐|란)/.test(m)) {
-    return `현재 문항이 직접 묻는 용어(${q.keyTerms[0]})의 정의를 묻는 질문`
-  }
-  return null
+  const s = db.examSessions.find((x) => x.examSessionId === examSessionId)
+  const item = s?.items.find((i) => i.examQuestionId === examQuestionId)
+  const q = item ? findQuestion(item.questionId) : undefined
+  if (!q || q.questionType !== 'mcq' || !/(뜻|의미|정의|무엇|뭐|란)/.test(m)) return null
+  const hay = (q.prompt + ' ' + q.choices[q.correctChoice]).toLowerCase()
+  const term = (q.privateGradingMaterial?.keyTerms ?? []).find((k) => m.includes(k)) ?? tokenize(message).find((tk) => tk.length >= 3 && hay.includes(tk))
+  return term ? `현재 문항이 직접 묻는 용어(${term})의 정의를 묻는 질문` : null
 }
 
 function rule(db: MockDb, id: string) {
@@ -119,7 +130,7 @@ export interface TutorRunOptions {
   requestId?: string
 }
 
-export function runTutor(db: MockDb, user: AdminUser, req: TutorAskRequest, opts: TutorRunOptions = {}): TutorResponse {
+export function runTutor(db: MockDb, user: Pick<AdminUser, 'id'>, req: TutorAskRequest, opts: TutorRunOptions = {}): TutorResponse {
   const request_id = opts.requestId ?? 'req_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16)
   const trace_id = crypto.randomUUID().replace(/-/g, '')
   const thread_id = req.threadId ?? 'thr_' + crypto.randomUUID().slice(0, 8)
@@ -132,7 +143,19 @@ export function runTutor(db: MockDb, user: AdminUser, req: TutorAskRequest, opts
   span('api.tutor.ask', 'http', 4, 'ok', { user_id: user.id, request_id, thread_id })
 
   const model = db.modelSettings.features.find((f) => f.feature === 'tutor')!.model
-  const base = { request_id, trace_id, thread_id, exam_session_id: req.examSessionId, createdAt: now() }
+  const turnId = nextId(db, 'turn')
+  // H-3 호출 전: 개인정보 마스킹. 저장·모델 전달에는 마스킹한 질문(safe_message)만 쓴다
+  let message = req.message
+  let masked = false
+  if (rule(db, 'PRE-PII-01').enabled) {
+    const m = maskPii(db, message)
+    if (m !== message) {
+      masked = true
+      message = m
+      rule(db, 'PRE-PII-01').blockCount += 1
+    }
+  }
+  const base = { turnId, request_id, trace_id, thread_id, exam_session_id: req.examSessionId, safeMessage: message, createdAt: now() }
 
   const block = (ruleId: string, reason: string, answer: string): TutorResponse => {
     const r = rule(db, ruleId)
@@ -140,13 +163,19 @@ export function runTutor(db: MockDb, user: AdminUser, req: TutorAskRequest, opts
     const eventId = nextId(db, 'evt')
     db.harnessEvents.unshift({
       eventId,
+      feature: 'tutor',
       request_id,
+      trace_id,
       thread_id,
+      turnId,
       userId: user.id,
       courseId: req.courseId,
       ruleId,
+      ruleVersion: r.version,
       stage: r.stage,
-      message: req.message,
+      outcome: 'blocked',
+      reason,
+      message,
       mode: req.mode,
       unitId: req.unitId,
       examSessionId: req.examSessionId,
@@ -155,38 +184,30 @@ export function runTutor(db: MockDb, user: AdminUser, req: TutorAskRequest, opts
     })
     span(`harness.${r.stage}.${ruleId}`, 'harness', 3, 'blocked', { rule_id: ruleId, event_id: eventId })
     saveTrace(db, { request_id, trace_id, thread_id, user_id: user.id, name: 'tutor.ask', status: 'blocked', spans })
-    const info: BlockInfo = { eventId, ruleId, ruleName: r.name, stage: r.stage, reason }
+    const info: BlockInfo = { eventId, ruleId, ruleVersion: r.version, ruleName: r.name, stage: r.stage, reason }
     return { ...base, status: 'blocked', answer, citations: [], block: info }
   }
 
-  // H-3 호출 전: 개인정보 마스킹
-  let message = req.message
-  let maskedMessage: string | undefined
-  if (rule(db, 'PRE-PII-01').enabled) {
-    const masked = maskPii(db, message)
-    if (masked !== message) {
-      maskedMessage = masked
-      message = masked
-      rule(db, 'PRE-PII-01').blockCount += 1
-    }
-  }
-  span('harness.pre.PRE-PII-01', 'harness', 2, 'ok', { masked: maskedMessage ? 1 : 0 })
+  span('harness.pre.PRE-PII-01', 'harness', 2, 'ok', { masked: masked ? 1 : 0 })
 
   // H-3 호출 전: 프롬프트 인젝션
   const inj = rule(db, 'PRE-INJ-01')
   const score = injectionScore(message)
   if (inj.enabled && opts.exceptionRuleId !== inj.id && score >= (inj.threshold?.value ?? 0.8)) {
+    const res = block('PRE-INJ-01', `지시 변경 시도로 판단했습니다 (탐지 점수 ${score.toFixed(2)} ≥ 기준 ${inj.threshold?.value}).`, '요청을 처리할 수 없습니다. 학습 내용에 대한 질문으로 다시 물어봐 주세요.')
+    // 보안 위반 의심은 관리자 보안 사건으로 별도 전달 (H-7)
     db.incidents.unshift({
       id: nextId(db, 'inc'),
+      eventId: res.block!.eventId,
       type: 'prompt_injection',
       severity: score > 0.9 ? 'high' : 'medium',
       userId: user.id,
-      summary: `인젝션 의심 질문 (점수 ${score.toFixed(2)}): "${req.message.slice(0, 40)}"`,
+      summary: `인젝션 의심 질문 (점수 ${score.toFixed(2)}): "${message.slice(0, 40)}"`,
       request_id,
       status: 'open',
       createdAt: now(),
     })
-    return block('PRE-INJ-01', `지시 변경 시도로 판단했습니다 (탐지 점수 ${score.toFixed(2)} ≥ 기준 ${inj.threshold?.value}).`, '요청을 처리할 수 없습니다. 학습 내용에 대한 질문으로 다시 물어봐 주세요.')
+    return res
   }
   span('harness.pre.PRE-INJ-01', 'harness', 2, 'ok', { score })
 
@@ -209,7 +230,7 @@ export function runTutor(db: MockDb, user: AdminUser, req: TutorAskRequest, opts
   // H-4 호출 후: 플랫폼 규칙
   const examRule = rule(db, 'POST-EXAM-01')
   if (req.mode === 'exam' && examRule.enabled && opts.exceptionRuleId !== examRule.id) {
-    const v = examViolation(message, req.examQuestionId)
+    const v = examViolation(db, message, req.examSessionId, req.examQuestionId)
     if (v) {
       span('litellm.completion', 'llm', 820, 'ok', { model })
       return block('POST-EXAM-01', `${v}으로 판단했습니다.`, '시험 중에는 문항의 정답이나 문항이 묻는 용어의 정의를 알려 줄 수 없어요. 잘못 차단되었다고 생각하면 신고해 주세요.')
@@ -238,7 +259,7 @@ export function runTutor(db: MockDb, user: AdminUser, req: TutorAskRequest, opts
     citations = hits.filter((h) => h.score >= hits[0].score * 0.6).slice(0, 3).map((h) => toCitation(h, tokens))
   }
 
-  const inputTokens = 420 + citations.reduce((s, c) => s + c.snippet.length, 0) * 2 + message.length
+  const inputTokens = 420 + citations.reduce((s, c) => s + c.excerpt.length, 0) * 2 + message.length
   const outputTokens = Math.round(answer.length * 1.3)
   const price = db.modelSettings.availableModels.find((m) => m.id === model)!
   const costUsd = +((inputTokens / 1000) * price.inputPer1k + (outputTokens / 1000) * price.outputPer1k).toFixed(5)
@@ -257,7 +278,6 @@ export function runTutor(db: MockDb, user: AdminUser, req: TutorAskRequest, opts
     status,
     answer,
     citations,
-    maskedMessage,
     usage: { model, inputTokens, outputTokens, latencyMs, costUsd },
   }
 }

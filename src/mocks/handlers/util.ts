@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse } from 'msw'
 import type { AdminUser, ApiErrorBody, Role } from '@/api/types'
-import { loadDb, saveDb, type MockDb } from '../db'
+import { loadDb, now, saveDb, toAdminUser, type MockDb } from '../db'
+import { runDueJobs } from '../logic/jobs'
 
 export const API = '/api'
 
@@ -46,6 +47,8 @@ export function route(
     await delay(min + Math.random() * (max - min))
     const requestId = request.headers.get('X-Request-Id') ?? 'req_mock'
     const db = loadDb()
+    // 재개 작업(WORKFLOW_JOBS) 워커 흉내: 실행 시각이 지난 작업을 요청이 올 때 처리한다
+    runDueJobs(db)
     try {
       let user = null as unknown as AdminUser
       if (access !== 'public') {
@@ -53,7 +56,7 @@ export function route(
         const userId = token?.startsWith('mock.') ? token.slice(5) : null
         const found = db.users.find((u) => u.id === userId && u.active)
         if (!found) fail(401, 'UNAUTHORIZED', '로그인이 필요합니다.')
-        user = found!
+        user = toAdminUser(db, found!)
         if (Array.isArray(access) && !access.includes(user.role)) {
           fail(403, 'FORBIDDEN_ROLE', `이 작업은 ${access.map(roleName).join('·')} 역할만 할 수 있습니다.`)
         }
@@ -86,14 +89,34 @@ export function roleName(r: Role) {
   return r === 'learner' ? '수강생' : r === 'instructor' ? '강사' : '관리자'
 }
 
-/** Idempotency-Key가 같으면 저장된 응답을 그대로 돌려준다 (중복 실행 방지) */
-export async function idempotent(ctx: Ctx, fn: () => unknown | Promise<unknown>) {
+function hashText(s: string) {
+  let h = 0x811c9dc5
+  for (const ch of s) {
+    h ^= ch.codePointAt(0)!
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16)
+}
+
+/**
+ * 중복 실행 방지 (ERD: IDEMPOTENCY_RECORDS).
+ * 키 범위 = 요청자 + 작업(메서드·경로) + Idempotency-Key.
+ * 같은 키·같은 본문이면 저장된 응답을 그대로 돌려주고, 같은 키·다른 본문이면 422로 거부한다.
+ */
+export async function idempotent(ctx: Ctx, fn: () => unknown | Promise<unknown>, status = 200) {
   const key = ctx.request.headers.get('Idempotency-Key')
-  if (key && ctx.db.idempotency[key]) {
-    const saved = ctx.db.idempotency[key]
+  if (!key) {
+    const body = await fn()
+    return status === 200 ? body : HttpResponse.json(body as never, { status })
+  }
+  const scope = `${ctx.user.id}|${ctx.request.method} ${ctx.url.pathname}|${key}`
+  const requestHash = hashText(await ctx.request.clone().text())
+  const saved = ctx.db.idempotency[scope]
+  if (saved) {
+    if (saved.requestHash !== requestHash) fail(422, 'IDEMPOTENCY_KEY_REUSED', '같은 Idempotency-Key로 다른 내용의 요청을 보냈습니다.')
     return HttpResponse.json(saved.body as never, { status: saved.status, headers: { 'Idempotent-Replayed': 'true' } })
   }
   const body = await fn()
-  if (key) ctx.db.idempotency[key] = { status: 200, body }
-  return body
+  ctx.db.idempotency[scope] = { requestHash, status, body, createdAt: now() }
+  return status === 200 ? body : HttpResponse.json(body as never, { status })
 }

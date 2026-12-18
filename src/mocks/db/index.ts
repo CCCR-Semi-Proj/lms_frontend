@@ -1,5 +1,6 @@
 /**
- * 목 서버의 저장소. 실제로는 RDS PostgreSQL에 해당한다.
+ * 목 서버의 저장소. 실제로는 RDS PostgreSQL(ERD 33개 테이블)에 해당한다.
+ * 화면 개발용이라 ERD를 그대로 정규화하지는 않았고, 일부 테이블은 API 응답 모양으로 저장한다.
  * localStorage에 저장하므로 계정을 바꾸거나 탭을 여러 개 열어도 상태가 이어진다.
  * 요청마다 다시 읽어 다른 탭(예: 학습자 탭 ↔ 관리자 탭)의 변경을 반영한다.
  */
@@ -12,6 +13,10 @@ import type {
   BoardState,
   ContentDocument,
   HarnessRule,
+  HarnessRuleVersion,
+  WorkflowJob,
+  AppealDecisionRequest,
+  BlockReportDecisionRequest,
   ModelSettings,
   QuizAttempt,
   SecurityIncident,
@@ -23,14 +28,24 @@ import { UNITS } from './content'
 import { ESSAY_QUESTIONS } from './questionBank'
 import { gradeStrict, essayToQuestion, reviewLenient } from '../logic/grading'
 
+/** ERD: USERS (courseIds는 COURSE_MEMBERSHIPS에서 계산) */
+export type UserRow = Omit<AdminUser, 'courseIds'> & { passwordHash: string | null }
+
+/** ERD: HARNESS_EVENTS (+ 목 편의를 위한 질문·문맥 필드. 실제로는 turn_id로 TUTOR_TURNS를 조인) */
 export interface HarnessEvent {
   eventId: string
+  feature: 'tutor' | 'quiz_gen' | 'grader' | 'appeal_review' | 'fp_judge'
   request_id: string
+  trace_id: string
   thread_id: string
+  turnId: string
   userId: string
   courseId: string
   ruleId: string
+  ruleVersion: number
   stage: 'pre' | 'post' | 'limit'
+  outcome: 'blocked' | 'masked' | 'passed'
+  reason?: string
   message: string
   mode: TutorMode
   unitId?: string
@@ -39,20 +54,29 @@ export interface HarnessEvent {
   createdAt: string
 }
 
+/** ERD: EXAM_SESSIONS + EXAM_SESSION_QUESTIONS + EXAM_ANSWERS */
 export interface ExamSessionRow {
   examSessionId: string
   courseId: string
   userId: string
-  questionIds: string[]
+  title: string
+  rules: string
+  items: { examQuestionId: string; questionId: string; sortOrder: number }[]
   status: 'in_progress' | 'submitted' | 'expired'
   startedAt: string
   endsAt: string
+  submittedAt?: string
+  /** examQuestionId → chosen_choice. 미응답은 키 없음 */
   answers?: Record<string, number>
-  score?: number
 }
 
+/** ERD: VISION_SESSIONS */
 export interface VisionSessionRow {
   exam_session_id: string
+  openedAt: string
+  closedAt?: string
+  /** 추론 측 최신 메시지 발송 시각. 이보다 오래된 메시지는 무시 */
+  lastSentAt?: string
   userId: string
   courseId: string
   closed: boolean
@@ -67,35 +91,41 @@ export interface VisionSessionRow {
   lastBoardState?: BoardState
 }
 
-/** 단원 문제 풀기 세트 (문항 구성과 객관식 채점 결과) */
-export interface QuizSetRow {
+/** ERD: UNIT_QUIZ_SESSIONS + UNIT_QUIZ_SESSION_ITEMS */
+export interface UnitQuizSessionRow {
   id: string
   userId: string
   courseId: string
   unitId: string
-  /** 출제 순서대로 문항 ID와, 각 문항을 어느 단원으로 출제했는지 */
-  items: { no: number; type: 'choice' | 'essay'; questionId: string }[]
-  pool: { total: number; correct: number }
-  status: 'in_progress' | 'submitted'
-  createdAt: string
+  roundNo: number
+  startedAt: string
   submittedAt?: string
-  /** 객관식 채점 결과 */
-  choiceResults?: { questionId: string; chosen: number | null; correct: boolean }[]
-  /** 서술형 문항 ID → 저장된 QuizAttempt ID */
-  essayAttemptIds?: Record<string, string>
+  items: { position: number; questionId: string }[]
+}
+
+/** ERD: WORKFLOW_JOBS. 목에서는 runAfter가 지나면 다음 요청 때 처리한다 */
+export interface WorkflowJobRow extends WorkflowJob {
+  payload: { appeal?: AppealDecisionRequest; report?: BlockReportDecisionRequest; actorUserId: string; actorName: string }
+  request_id: string
+  runAfter: number
 }
 
 export interface MockDb {
   schema: number
-  users: AdminUser[]
+  users: UserRow[]
+  /** ERD: COURSE_MEMBERSHIPS */
+  memberships: { userId: string; courseId: string }[]
   units: { id: string; title: string; summary: string }[] // 관리자가 수정한 제목·요약 (원본은 content.ts)
   progress: Record<string, Record<string, string[]>> // userId → unitId → 완료 섹션
   attempts: QuizAttempt[]
-  quizSets: QuizSetRow[]
+  quizSessions: UnitQuizSessionRow[]
   appeals: Appeal[]
   blockReports: BlockReport[]
   harnessEvents: HarnessEvent[]
+  /** 규칙의 현재 버전과 집계 (목 편의). 이력은 ruleVersions */
   rules: HarnessRule[]
+  ruleVersions: HarnessRuleVersion[]
+  jobs: WorkflowJobRow[]
   examSessions: ExamSessionRow[]
   visionSessions: VisionSessionRow[]
   visionEvents: VisionEvent[]
@@ -105,25 +135,32 @@ export interface MockDb {
   incidents: SecurityIncident[]
   modelSettings: ModelSettings
   usage: Record<string, { date: string; tokens: number; costUsd: number }>
-  idempotency: Record<string, { status: number; body: unknown }>
-  /** 오탐 확정으로 발급된 예외 (신고 ID에 묶여 1회만 사용) */
-  exceptions: { reportId: string; ruleId: string; used: boolean }[]
+  /** ERD: IDEMPOTENCY_RECORDS. 키 = 요청자|작업 범위|Idempotency-Key */
+  idempotency: Record<string, { requestHash: string; status: number; body: unknown; createdAt: string }>
   seq: number
 }
 
 const STORAGE_KEY = 'lms-mock-db'
-const SCHEMA = 5
+const SCHEMA = 6
 
 const now = () => new Date().toISOString()
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 
 function seed(): MockDb {
-  const users: AdminUser[] = [
-    { id: 'u-learner-1', name: '김하늘', email: 'learner1@lms.test', role: 'learner', courseIds: ['saa'], active: true },
-    { id: 'u-learner-2', name: '이준호', email: 'learner2@lms.test', role: 'learner', courseIds: ['saa', 'kube'], active: true },
-    { id: 'u-learner-3', name: '박서연', email: 'learner3@lms.test', role: 'learner', courseIds: ['saa'], active: true },
-    { id: 'u-instructor-1', name: '최강사', email: 'instructor@lms.test', role: 'instructor', courseIds: ['saa'], active: true },
-    { id: 'u-admin-1', name: '정관리', email: 'admin@lms.test', role: 'admin', courseIds: [], active: true },
+  const user = (id: string, name: string, email: string, role: UserRow['role']): UserRow => ({ id, name, email, role, active: true, passwordHash: null })
+  const users: UserRow[] = [
+    user('u-learner-1', '김하늘', 'learner1@lms.test', 'learner'),
+    user('u-learner-2', '이준호', 'learner2@lms.test', 'learner'),
+    user('u-learner-3', '박서연', 'learner3@lms.test', 'learner'),
+    user('u-instructor-1', '최강사', 'instructor@lms.test', 'instructor'),
+    user('u-admin-1', '정관리', 'admin@lms.test', 'admin'),
+  ]
+  const memberships: MockDb['memberships'] = [
+    { userId: 'u-learner-1', courseId: 'saa' },
+    { userId: 'u-learner-2', courseId: 'saa' },
+    { userId: 'u-learner-2', courseId: 'kube' },
+    { userId: 'u-learner-3', courseId: 'saa' },
+    { userId: 'u-instructor-1', courseId: 'saa' },
   ]
 
   const sectionIds = (unitId: string, n?: number) => {
@@ -143,38 +180,42 @@ function seed(): MockDb {
     'u-learner-3': {},
   }
 
-  const mkAttempt = (id: string, userId: string, essayId: string, unitId: string, answer: string, minutesAgo: number): QuizAttempt => {
+  // 세트 방식 이전부터 있던 서술형 답안. ERD상 답안은 회차에 속해야 하므로 답안마다 1문항짜리 회차를 만든다.
+  const quizSessions: UnitQuizSessionRow[] = []
+  const mkAttempt = (id: string, userId: string, essayId: string, answer: string, minutesAgo: number): QuizAttempt => {
     const essay = ESSAY_QUESTIONS.find((e) => e.id === essayId)!
-    const items = gradeStrict(essay, answer, unitId)
+    const roundNo = quizSessions.filter((s) => s.userId === userId && s.unitId === essay.unitId).length + 1
+    const sessionId = `ses-seed-${id.slice(4)}`
+    quizSessions.push({ id: sessionId, userId, courseId: UNITS.find((u) => u.id === essay.unitId)!.courseId, unitId: essay.unitId, roundNo, startedAt: ago(minutesAgo + 5), submittedAt: ago(minutesAgo), items: [{ position: 1, questionId: essay.id }] })
+    const items = gradeStrict(essay, answer)
     const total = items.reduce((s, i) => s + i.earned, 0)
-    const max = essay.rubric.reduce((s, r) => s + r.points, 0)
     return {
       id,
+      sessionId,
       userId,
-      question: essayToQuestion(essay, unitId),
+      question: essayToQuestion(essay),
       answer,
-      items,
+      gradedItems: items,
       totalScore: total,
-      maxScore: max,
+      maxScore: essay.maxScore,
       finalScore: total,
       status: 'graded',
-      correct: total === max,
       submittedAt: ago(minutesAgo),
     }
   }
 
   const attempts: QuizAttempt[] = [
-    mkAttempt('att-001', 'u-learner-1', 'q-saa-u1', 'saa-u1', 'AZ는 서로 격리되어 있어 한 곳의 장애가 다른 곳에 영향을 주지 않습니다. 그래서 멀티 AZ로 여러 AZ에 인스턴스를 나눠 배치합니다.', 3000),
-    mkAttempt('att-002', 'u-learner-1', 'q-saa-u3', 'saa-u3', '보안 그룹은 인스턴스에 붙고 NACL은 서브넷에 붙습니다. 둘 다 트래픽을 막습니다.', 1500),
-    mkAttempt('att-003', 'u-learner-1', 'q-saa-u2', 'saa-u2', '필요한 권한만 주는 원칙입니다. EC2에는 IAM 역할을 붙여서 임시 자격 증명을 씁니다.', 900),
-    mkAttempt('att-101', 'u-learner-2', 'q-saa-u1', 'saa-u1', '한 데이터센터가 멈춰도 다른 곳은 독립적으로 동작합니다. 그래서 서버를 서로 다른 AZ 두 곳에 나눠 둡니다.', 600),
-    mkAttempt('att-102', 'u-learner-2', 'q-kube-u1', 'kube-u1', '레플리카 개수를 유지해 주고, 무중단으로 버전을 바꿀 수 있습니다.', 400),
+    mkAttempt('att-001', 'u-learner-1', 'q-saa-u1', 'AZ는 서로 격리되어 있어 한 곳의 장애가 다른 곳에 영향을 주지 않습니다. 그래서 멀티 AZ로 여러 AZ에 인스턴스를 나눠 배치합니다.', 3000),
+    mkAttempt('att-002', 'u-learner-1', 'q-saa-u3', '보안 그룹은 인스턴스에 붙고 NACL은 서브넷에 붙습니다. 둘 다 트래픽을 막습니다.', 1500),
+    mkAttempt('att-003', 'u-learner-1', 'q-saa-u2', '필요한 권한만 주는 원칙입니다. EC2에는 IAM 역할을 붙여서 임시 자격 증명을 씁니다.', 900),
+    mkAttempt('att-101', 'u-learner-2', 'q-saa-u1', '한 데이터센터가 멈춰도 다른 곳은 독립적으로 동작합니다. 그래서 서버를 서로 다른 AZ 두 곳에 나눠 둡니다.', 600),
+    mkAttempt('att-102', 'u-learner-2', 'q-kube-u1', '레플리카 개수를 유지해 주고, 무중단으로 버전을 바꿀 수 있습니다.', 400),
   ]
 
   // 대기 중인 이의신청 2건 (담당 과목 1건, 비담당 과목 1건)
   const mkAppeal = (id: string, attempt: QuizAttempt, userName: string, reason: string, minutesAgo: number): Appeal => {
     const essay = ESSAY_QUESTIONS.find((e) => e.id === attempt.question.id)!
-    const review = reviewLenient(essay, attempt.answer, attempt.items, attempt.question.unitId)
+    const review = reviewLenient(essay, attempt.answer!, attempt.gradedItems!)
     attempt.status = 'appealed'
     attempt.appealId = id
     return {
@@ -183,11 +224,12 @@ function seed(): MockDb {
       attemptId: attempt.id,
       userId: attempt.userId,
       userName,
-      courseId: attempt.question.courseId,
-      question: attempt.question,
-      answer: attempt.answer,
-      originalItems: attempt.items,
+      courseId: UNITS.find((u) => u.id === attempt.question.unitId)!.courseId,
+      question: essayToQuestion(essay),
+      answer: attempt.answer!,
+      gradedItems: attempt.gradedItems!,
       originalScore: attempt.totalScore,
+      finalScore: attempt.finalScore,
       reason,
       status: 'pending_instructor',
       aiReview: review,
@@ -210,6 +252,10 @@ function seed(): MockDb {
     { id: 'LIM-USER-01', stage: 'limit', name: '학습자별 일일 사용량', description: '학습자별 하루 토큰 사용량 상한(모델·비용 설정과 연동).', enabled: true, blockCount: 0, falsePositiveCount: 0, confirmedFalsePositives: 0, version: 1, updatedAt: ago(5000), updatedBy: 'system' },
   ]
 
+  const ruleVersions: HarnessRuleVersion[] = rules.map((r) => ({
+    ruleId: r.id, version: r.version, stage: r.stage, name: r.name, description: r.description, enabled: r.enabled, threshold: r.threshold, updatedAt: r.updatedAt, updatedBy: r.updatedBy,
+  }))
+
   const contents: MockDb['contents'] = UNITS.flatMap((u) => {
     const docIds = [...new Set(u.sections.map((s) => s.source.docId))]
     return docIds.map((docId, i) => {
@@ -225,19 +271,18 @@ function seed(): MockDb {
         version: 1,
         s3Key: `s3://lms-content-raw/${u.courseId}/${docId}/v1.md`,
         status: failed ? 'failed' : 'completed',
-        chunkCount: failed ? 0 : 6 + i * 3 + u.order,
-        duplicateChunks: 0,
+        chunkCount: failed ? 0 : 6 + i * 3 + u.sortOrder,
         error: failed ? '전처리 실패: 표 변환 중 인코딩 오류 (Lambda: content-preprocess)' : undefined,
         attempts: 1,
-        updatedAt: ago(4000 - u.order * 30),
+        updatedAt: ago(4000 - u.sortOrder * 30),
       } satisfies ContentDocument
     })
   })
 
   const audit: AuditLog[] = [
-    { id: 'aud-0001', actorId: 'system', actorName: 'system', actorRole: 'system', action: 'config.seed', target: 'harness_rules', after: { source: 'helm values (guardrails.yaml)', rules: 8 }, createdAt: ago(5000) },
-    { id: 'aud-0002', actorId: 'agent', actorName: 'appeal-graph', actorRole: 'agent', action: 'hitl.interrupt', target: 'apl-seed01', approval_id: 'apl-seed01', after: { status: 'pending_instructor' }, createdAt: ago(120) },
-    { id: 'aud-0003', actorId: 'agent', actorName: 'appeal-graph', actorRole: 'agent', action: 'hitl.interrupt', target: 'apl-seed02', approval_id: 'apl-seed02', after: { status: 'pending_instructor' }, createdAt: ago(90) },
+    { id: 'aud-0001', actorName: 'system', actorRole: 'system', action: 'config.seed', targetType: 'harness_rules', after: { source: 'helm values (guardrails.yaml)', rules: 8 }, request_id: 'req_seed', createdAt: ago(5000) },
+    { id: 'aud-0002', actorName: 'appeal-graph', actorRole: 'agent', action: 'hitl.interrupt', targetType: 'appeal', targetId: 'apl-seed01', approval_id: 'apl-seed01', approvalType: 'appeal', thread_id: 'thr_appeal_seed01', after: { status: 'pending_instructor' }, request_id: 'req_seed', createdAt: ago(120) },
+    { id: 'aud-0003', actorName: 'appeal-graph', actorRole: 'agent', action: 'hitl.interrupt', targetType: 'appeal', targetId: 'apl-seed02', approval_id: 'apl-seed02', approvalType: 'appeal', thread_id: 'thr_appeal_seed02', after: { status: 'pending_instructor' }, request_id: 'req_seed', createdAt: ago(90) },
   ]
 
   const incidents: SecurityIncident[] = [
@@ -268,14 +313,17 @@ function seed(): MockDb {
   return {
     schema: SCHEMA,
     users,
+    memberships,
     units: [],
     progress,
     attempts,
-    quizSets: [],
+    quizSessions,
     appeals,
     blockReports: [],
     harnessEvents: [],
     rules,
+    ruleVersions,
+    jobs: [],
     examSessions: [],
     visionSessions: [],
     visionEvents: [],
@@ -286,7 +334,6 @@ function seed(): MockDb {
     modelSettings,
     usage: {},
     idempotency: {},
-    exceptions: [],
     seq: 1000,
   }
 }
@@ -326,6 +373,17 @@ export function mutate<T>(fn: (db: MockDb) => T): T {
 export function nextId(db: MockDb, prefix: string) {
   db.seq += 1
   return `${prefix}-${db.seq.toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}
+
+/** 수강·담당 과목 (COURSE_MEMBERSHIPS) */
+export function courseIdsOf(db: MockDb, userId: string) {
+  return db.memberships.filter((m) => m.userId === userId).map((m) => m.courseId)
+}
+
+/** API 응답용 사용자 (password_hash 제외) */
+export function toAdminUser(db: MockDb, u: UserRow): AdminUser {
+  const { passwordHash: _p, ...rest } = u
+  return { ...rest, courseIds: courseIdsOf(db, u.id) }
 }
 
 export function addAudit(db: MockDb, entry: Omit<AuditLog, 'id' | 'createdAt'>) {

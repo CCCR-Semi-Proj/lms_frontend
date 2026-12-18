@@ -117,7 +117,7 @@ function AppealReview({ appeal, onDone }: { appeal: Appeal; onDone: () => void }
                 <div>
                   <div className="font-medium">{it.criterion}</div>
                   {it.matchedSentence && <div className="mt-1 text-xs text-slate-600">답안 문장: "{it.matchedSentence}"</div>}
-                  <div className="mt-0.5 text-xs text-violet-700">{it.reason}</div>
+                  <div className="mt-0.5 text-xs text-violet-700">{it.rationale}</div>
                   <div className="mt-0.5 text-[11px] text-slate-400">출처: {it.source}</div>
                 </div>
                 <div className="text-center">
@@ -132,7 +132,7 @@ function AppealReview({ appeal, onDone }: { appeal: Appeal; onDone: () => void }
             ))}
           </div>
           <div className="mt-2 rounded-lg bg-violet-50 p-3 text-violet-800">
-            {appeal.aiReview?.summary} <b>(최초 {appeal.originalScore}점 · 제안 {appeal.aiReview?.suggestedScore}점)</b>
+            {appeal.aiReview && (appeal.aiReview.suggestedScore > appeal.originalScore ? `채점 기준별로 학습 자료와 답안을 대조해 정정을 제안합니다. ` : `재평가 결과 기존 점수 유지를 제안합니다. `)}<b>(최초 {appeal.originalScore}점 · 제안 {appeal.aiReview?.suggestedScore}점)</b>
           </div>
         </section>
 

@@ -24,7 +24,7 @@ export function AuditPage() {
                 <Badge tone={a.actorRole === 'agent' ? 'violet' : a.actorRole === 'admin' ? 'gray' : a.actorRole === 'instructor' ? 'blue' : 'amber'}>{a.actorRole}</Badge>
               </Td>
               <Td className="font-mono text-xs">{a.action.includes('denied') ? <span className="text-rose-600">{a.action}</span> : a.action}</Td>
-              <Td className="font-mono text-xs">{a.target}</Td>
+              <Td className="font-mono text-xs">{a.targetType && <span className="text-slate-400">{a.targetType} </span>}{a.targetId}</Td>
               <Td className="max-w-56 break-all font-mono text-[10px] text-slate-500">{fmt(a.before)}</Td>
               <Td className="max-w-72 break-all font-mono text-[10px] text-slate-600">{fmt(a.after)}</Td>
               <Td className="font-mono text-[10px] text-slate-400">

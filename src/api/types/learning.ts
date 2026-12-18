@@ -1,27 +1,30 @@
 import type { ISODateString } from './common'
 
+/** ERD: COURSES */
 export interface Course {
   id: string
   title: string
-  code: string
 }
 
 export type SectionKind = 'lesson' | 'lab' | 'reference'
 
+/** ERD: SECTIONS */
 export interface Section {
   id: string
+  sortOrder: number
   title: string
   kind: SectionKind
   /** 간단한 마크다운(문단, '- ' 목록, '## ' 소제목) */
   body: string
-  /** 근거로 표시할 원본 문서 */
-  source: { docId: string; docVersion: number; title: string; url?: string }
+  /** 원본 문서 버전 (doc_id·doc_version → DOCUMENT_VERSIONS.title) */
+  source: { docId: string; docVersion: number; title: string }
 }
 
+/** ERD: UNITS + 내 SECTION_COMPLETIONS */
 export interface UnitSummary {
   id: string
   courseId: string
-  order: number
+  sortOrder: number
   title: string
   summary: string
   sectionCount: number
@@ -37,9 +40,11 @@ export interface UnitDetail extends UnitSummary {
 export interface UnitProgress {
   unitId: string
   title: string
-  order: number
+  sortOrder: number
   progressRate: number // 0~1
-  quizAccuracy: number | null // 0~1, 응시 기록 없으면 null
+  /** 단원 문제 답안(QUIZ_ATTEMPTS)의 final_score ÷ max_score 평균, 0~1. 답안이 없으면 null */
+  quizAccuracy: number | null
+  /** 제출한 확인 문제 회차 수 */
   quizAttempts: number
   completed: boolean
 }

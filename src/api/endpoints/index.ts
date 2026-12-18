@@ -26,12 +26,12 @@ export const tutorApi = {
 }
 
 export const quizApi = {
-  /** 단원 문제 풀기: 문제은행에서 20문제 세트를 새로 낸다 */
-  createSet: (unitId: string) => api.post<T.QuizSet>(`/units/${unitId}/quiz-sets`),
-  sets: () => api.get<T.QuizSetSummary[]>('/quiz-sets'),
-  set: (setId: string) => api.get<T.QuizSet>(`/quiz-sets/${setId}`),
-  submitSet: (setId: string, body: T.SubmitQuizSetRequest) => api.post<T.QuizSet>(`/quiz-sets/${setId}/submit`, body),
-  /** 서술형 답안 기록 (이의신청 대상) */
+  /** 단원별 확인 문제: 새 회차를 시작한다 (최대 20문항) */
+  startSession: (unitId: string) => api.post<T.UnitQuizSession>(`/units/${unitId}/quiz-sessions`),
+  sessions: () => api.get<T.UnitQuizSessionSummary[]>('/quiz-sessions'),
+  session: (sessionId: string) => api.get<T.UnitQuizSession>(`/quiz-sessions/${sessionId}`),
+  submit: (sessionId: string, body: T.SubmitUnitQuizRequest) => api.post<T.UnitQuizSession>(`/quiz-sessions/${sessionId}/submit`, body),
+  /** 내 답안 기록 (QUIZ_ATTEMPTS) */
   myAttempts: () => api.get<T.QuizAttempt[]>('/quiz-attempts'),
 }
 
@@ -63,10 +63,11 @@ export const visionApi = {
 export const hitlApi = {
   appeals: (status?: 'pending' | 'done') => api.get<T.Appeal[]>('/hitl/appeals', { status }),
   blockReports: (status?: 'pending' | 'done') => api.get<T.BlockReport[]>('/hitl/block-reports', { status }),
+  /** 202: 결정을 기록하고 재개 작업을 등록한다 */
   decideAppeal: (id: string, body: T.AppealDecisionRequest, idempotencyKey: string) =>
-    api.post<T.Appeal>(`/hitl/appeals/${id}/decision`, body, { idempotencyKey }),
+    api.post<T.DecisionAccepted<T.Appeal>>(`/hitl/appeals/${id}/decision`, body, { idempotencyKey }),
   decideBlockReport: (id: string, body: T.BlockReportDecisionRequest, idempotencyKey: string) =>
-    api.post<T.BlockReport>(`/hitl/block-reports/${id}/decision`, body, { idempotencyKey }),
+    api.post<T.DecisionAccepted<T.BlockReport>>(`/hitl/block-reports/${id}/decision`, body, { idempotencyKey }),
 }
 
 export const adminApi = {
@@ -83,6 +84,7 @@ export const adminApi = {
 
   rules: () => api.get<T.HarnessRule[]>('/admin/harness/rules'),
   updateRule: (id: string, body: T.UpdateRuleRequest) => api.patch<T.HarnessRule>(`/admin/harness/rules/${id}`, body),
+  ruleVersions: (id: string) => api.get<T.HarnessRuleVersion[]>(`/admin/harness/rules/${id}/versions`),
   ruleReviewQueue: () => api.get<T.RuleReviewItem[]>('/admin/harness/review-queue'),
   incidents: () => api.get<T.SecurityIncident[]>('/admin/harness/incidents'),
 
