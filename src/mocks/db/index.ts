@@ -20,7 +20,7 @@ import type {
   VisionEvent,
 } from '@/api/types'
 import { UNITS } from './content'
-import { QUESTION_BANK } from './questionBank'
+import { ESSAY_QUESTIONS } from './questionBank'
 import { gradeStrict, essayToQuestion, reviewLenient } from '../logic/grading'
 
 export interface HarnessEvent {
@@ -67,12 +67,31 @@ export interface VisionSessionRow {
   lastBoardState?: BoardState
 }
 
+/** 단원 문제 풀기 세트 (문항 구성과 객관식 채점 결과) */
+export interface QuizSetRow {
+  id: string
+  userId: string
+  courseId: string
+  unitId: string
+  /** 출제 순서대로 문항 ID와, 각 문항을 어느 단원으로 출제했는지 */
+  items: { no: number; type: 'choice' | 'essay'; questionId: string }[]
+  pool: { total: number; correct: number }
+  status: 'in_progress' | 'submitted'
+  createdAt: string
+  submittedAt?: string
+  /** 객관식 채점 결과 */
+  choiceResults?: { questionId: string; chosen: number | null; correct: boolean }[]
+  /** 서술형 문항 ID → 저장된 QuizAttempt ID */
+  essayAttemptIds?: Record<string, string>
+}
+
 export interface MockDb {
   schema: number
   users: AdminUser[]
   units: { id: string; title: string; summary: string }[] // 관리자가 수정한 제목·요약 (원본은 content.ts)
   progress: Record<string, Record<string, string[]>> // userId → unitId → 완료 섹션
   attempts: QuizAttempt[]
+  quizSets: QuizSetRow[]
   appeals: Appeal[]
   blockReports: BlockReport[]
   harnessEvents: HarnessEvent[]
@@ -93,7 +112,7 @@ export interface MockDb {
 }
 
 const STORAGE_KEY = 'lms-mock-db'
-const SCHEMA = 4
+const SCHEMA = 5
 
 const now = () => new Date().toISOString()
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -125,7 +144,7 @@ function seed(): MockDb {
   }
 
   const mkAttempt = (id: string, userId: string, essayId: string, unitId: string, answer: string, minutesAgo: number): QuizAttempt => {
-    const essay = QUESTION_BANK.find((e) => e.id === essayId)!
+    const essay = ESSAY_QUESTIONS.find((e) => e.id === essayId)!
     const items = gradeStrict(essay, answer, unitId)
     const total = items.reduce((s, i) => s + i.earned, 0)
     const max = essay.rubric.reduce((s, r) => s + r.points, 0)
@@ -139,7 +158,6 @@ function seed(): MockDb {
       maxScore: max,
       finalScore: total,
       status: 'graded',
-      mode: 'basic',
       correct: total === max,
       submittedAt: ago(minutesAgo),
     }
@@ -155,7 +173,7 @@ function seed(): MockDb {
 
   // 대기 중인 이의신청 2건 (담당 과목 1건, 비담당 과목 1건)
   const mkAppeal = (id: string, attempt: QuizAttempt, userName: string, reason: string, minutesAgo: number): Appeal => {
-    const essay = QUESTION_BANK.find((e) => e.id === attempt.question.id)!
+    const essay = ESSAY_QUESTIONS.find((e) => e.id === attempt.question.id)!
     const review = reviewLenient(essay, attempt.answer, attempt.items, attempt.question.unitId)
     attempt.status = 'appealed'
     attempt.appealId = id
@@ -253,6 +271,7 @@ function seed(): MockDb {
     units: [],
     progress,
     attempts,
+    quizSets: [],
     appeals,
     blockReports: [],
     harnessEvents: [],

@@ -1,16 +1,31 @@
 /**
- * 문제은행 (직접 작성한 서술형 문항. 유료 교재·공식 문제 원문 미포함 — R-3)
+ * 문제은행 (직접 작성한 문항. 유료 교재·공식 문제 원문 미포함 — R-3)
  *
+ * - 문항은 객관식(choice)과 서술형(essay) 두 종류다. 객관식은 choiceQuestions.ts에 있다.
  * - 문항은 단원에 직접 묶지 않고 **태그**로 분류한다.
- * - 단원은 자기 태그(UNIT_QUIZ[unitId].tags)를 가진다. 태그가 겹치는 문항이 그 단원의 문항이다.
- * - 단원별 기본 문제(basicQuestionIds)는 고정이다. 복습은 단원 문항 중 이미 맞힌 문항을 뺀 나머지에서 무작위로 고른다.
+ * - 단원은 자기 태그(UNIT_TAGS)를 가진다. 태그가 겹치는 문항이 그 단원의 문항이다.
  * - 여러 단원의 태그를 가진 문항은 그 단원들을 모두 완료해야 출제된다(출제 범위 = 완료 단원).
+ * - 단원 문제 풀기는 한 번에 20문제(서술형 최대 2개 + 나머지 객관식)를 무작위로 낸다. 이미 맞힌 문항은 뒤로 미룬다.
  *
- * 채점 기준(rubric)은 문항과 함께 저장되고, 최초 채점과 이의신청 재평가에 같은 기준을 쓴다.
+ * 서술형 채점 기준(rubric)은 문항과 함께 저장되고, 최초 채점과 이의신청 재평가에 같은 기준을 쓴다.
  * strict/lenient 키워드는 목 채점기 전용이다. 실제로는 기준 문장을 LLM 채점 노드에 넘긴다.
  */
+import { CHOICE_QUESTIONS } from './choiceQuestions'
 
-export interface BankQuestion {
+export interface BankChoice {
+  type: 'choice'
+  id: string
+  courseId: string
+  tags: string[]
+  prompt: string
+  choices: string[]
+  /** 0부터 센 정답 보기 번호 (제출 전에는 응답에 넣지 않음) */
+  answer: number
+  explanation: string
+}
+
+export interface BankEssay {
+  type: 'essay'
   id: string
   courseId: string
   tags: string[]
@@ -26,20 +41,27 @@ export interface BankQuestion {
   }[]
 }
 
-/** 단원 ↔ 태그, 단원별 고정 기본 문제 */
-export const UNIT_QUIZ: Record<string, { tags: string[]; basicQuestionIds: string[] }> = {
-  'saa-u1': { tags: ['global-infra'], basicQuestionIds: ['q-saa-u1', 'q-saa-u1-b'] },
-  'saa-u2': { tags: ['iam'], basicQuestionIds: ['q-saa-u2', 'q-saa-u2-b'] },
-  'saa-u3': { tags: ['vpc'], basicQuestionIds: ['q-saa-u3', 'q-saa-u3-b'] },
-  'saa-u4': { tags: ['ha-compute'], basicQuestionIds: ['q-saa-u4', 'q-saa-u4-b'] },
-  'saa-u5': { tags: ['s3'], basicQuestionIds: ['q-saa-u5', 'q-saa-u5-b'] },
-  'saa-u6': { tags: ['rds'], basicQuestionIds: ['q-saa-u6', 'q-saa-u6-b'] },
-  'kube-u1': { tags: ['k8s-workload'], basicQuestionIds: ['q-kube-u1', 'q-kube-u1-b'] },
+export type BankQuestion = BankChoice | BankEssay
+
+/** 단원 ↔ 태그 */
+export const UNIT_TAGS: Record<string, string[]> = {
+  'saa-u1': ['global-infra'],
+  'saa-u2': ['iam'],
+  'saa-u3': ['vpc'],
+  'saa-u4': ['ha-compute'],
+  'saa-u5': ['s3'],
+  'saa-u6': ['rds'],
+  'kube-u1': ['k8s-workload'],
 }
 
-export const QUESTION_BANK: BankQuestion[] = [
+/** 한 세트의 문항 수와 그중 서술형 최대 개수 */
+export const QUIZ_SET_SIZE = 20
+export const ESSAYS_PER_SET = 2
+
+export const ESSAY_QUESTIONS: BankEssay[] = [
   /* ---------- 1단원: 글로벌 인프라 ---------- */
   {
+    type: 'essay',
     id: 'q-saa-u1',
     courseId: 'saa',
     tags: ['global-infra', 'availability-zone'],
@@ -50,6 +72,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u1-b',
     courseId: 'saa',
     tags: ['global-infra', 'region'],
@@ -60,6 +83,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u1-c',
     courseId: 'saa',
     tags: ['global-infra', 'edge'],
@@ -72,6 +96,7 @@ export const QUESTION_BANK: BankQuestion[] = [
 
   /* ---------- 2단원: IAM ---------- */
   {
+    type: 'essay',
     id: 'q-saa-u2',
     courseId: 'saa',
     tags: ['iam', 'least-privilege'],
@@ -82,6 +107,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u2-b',
     courseId: 'saa',
     tags: ['iam', 'root-account'],
@@ -92,6 +118,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u2-c',
     courseId: 'saa',
     tags: ['iam', 'groups'],
@@ -104,6 +131,7 @@ export const QUESTION_BANK: BankQuestion[] = [
 
   /* ---------- 3단원: VPC ---------- */
   {
+    type: 'essay',
     id: 'q-saa-u3',
     courseId: 'saa',
     tags: ['vpc', 'security-group'],
@@ -114,6 +142,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u3-b',
     courseId: 'saa',
     tags: ['vpc', 'nat'],
@@ -124,6 +153,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u3-c',
     courseId: 'saa',
     tags: ['vpc', 'vpc-endpoint', 's3'],
@@ -136,6 +166,7 @@ export const QUESTION_BANK: BankQuestion[] = [
 
   /* ---------- 4단원: 고가용성 컴퓨팅 ---------- */
   {
+    type: 'essay',
     id: 'q-saa-u4',
     courseId: 'saa',
     tags: ['ha-compute', 'placement'],
@@ -146,6 +177,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u4-b',
     courseId: 'saa',
     tags: ['ha-compute', 'auto-scaling'],
@@ -156,6 +188,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u4-c',
     courseId: 'saa',
     tags: ['ha-compute', 'load-balancer'],
@@ -166,6 +199,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-x1',
     courseId: 'saa',
     tags: ['ha-compute', 'global-infra'],
@@ -178,6 +212,7 @@ export const QUESTION_BANK: BankQuestion[] = [
 
   /* ---------- 5단원: S3 ---------- */
   {
+    type: 'essay',
     id: 'q-saa-u5',
     courseId: 'saa',
     tags: ['s3', 'storage-class'],
@@ -188,6 +223,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u5-b',
     courseId: 'saa',
     tags: ['s3', 'versioning'],
@@ -198,6 +234,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u5-c',
     courseId: 'saa',
     tags: ['s3', 'public-access'],
@@ -210,6 +247,7 @@ export const QUESTION_BANK: BankQuestion[] = [
 
   /* ---------- 6단원: RDS ---------- */
   {
+    type: 'essay',
     id: 'q-saa-u6',
     courseId: 'saa',
     tags: ['rds', 'replication'],
@@ -220,6 +258,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-u6-b',
     courseId: 'saa',
     tags: ['rds', 'backup'],
@@ -230,6 +269,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-saa-x2',
     courseId: 'saa',
     tags: ['rds', 'vpc'],
@@ -242,6 +282,7 @@ export const QUESTION_BANK: BankQuestion[] = [
 
   /* ---------- K8S-101 ---------- */
   {
+    type: 'essay',
     id: 'q-kube-u1',
     courseId: 'kube',
     tags: ['k8s-workload', 'deployment'],
@@ -252,6 +293,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-kube-u1-b',
     courseId: 'kube',
     tags: ['k8s-workload', 'replicaset'],
@@ -262,6 +304,7 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
   {
+    type: 'essay',
     id: 'q-kube-u1-c',
     courseId: 'kube',
     tags: ['k8s-workload', 'probe'],
@@ -272,3 +315,5 @@ export const QUESTION_BANK: BankQuestion[] = [
     ],
   },
 ]
+
+export const QUESTION_BANK: BankQuestion[] = [...ESSAY_QUESTIONS, ...CHOICE_QUESTIONS]

@@ -1,6 +1,6 @@
 # LMS API 명세 (프론트엔드 ↔ 백엔드)
 
-> 기준: 2026-12-18 프로토타입 코드 (단원별 문제를 문제은행 방식으로 변경). 기능 설명은 [FEATURE_SPEC.md](FEATURE_SPEC.md)를 본다.
+> 기준: 2026-12-18 프로토타입 코드 (AI가 질문하기 → 단원 문제 풀기: 문제은행 20문제 세트). 기능 설명은 [FEATURE_SPEC.md](FEATURE_SPEC.md)를 본다.
 > 원본: 타입 `src/api/types/*.ts`, 호출 함수 `src/api/endpoints/index.ts`, 목 동작 `src/mocks/handlers/*.ts`.
 > 이 문서와 코드가 다르면 코드가 맞다. 백엔드와 합의해 규격을 바꾸면 **타입 파일과 이 문서를 같은 PR에서** 고친다.
 
@@ -11,7 +11,7 @@
 3. [인증](#3-인증)
 4. [학습](#4-학습)
 5. [AI 튜터](#5-ai-튜터)
-6. [서술형 문제은행·채점](#6-서술형-문제은행채점)
+6. [단원 문제 풀기 (문제은행 세트)](#6-단원-문제-풀기-문제은행-세트)
 7. [이의신청·차단 신고 (학습자)](#7-이의신청차단-신고-학습자)
 8. [모의시험·자리 확인](#8-모의시험자리-확인)
 9. [HITL 승인함 (강사)](#9-hitl-승인함-강사)
@@ -58,7 +58,7 @@
 
 | 상태 | code | 의미 |
 | --- | --- | --- |
-| 400 | `EMPTY_ANSWER` `EMPTY_REASON` `EMPTY_FILE` `INVALID_SCORE` `INVALID_UNIT` `NO_THRESHOLD` `UNKNOWN_MODEL` `QUESTION_NOT_IN_UNIT` `INVALID_MODE` | 입력값 오류 |
+| 400 | `EMPTY_ANSWER` `EMPTY_REASON` `EMPTY_FILE` `INVALID_SCORE` `INVALID_UNIT` `NO_THRESHOLD` `UNKNOWN_MODEL` | 입력값 오류 |
 | 401 | `UNAUTHORIZED` | 토큰 없음·만료·비활성 계정 |
 | 401 | `INVALID_CREDENTIALS` | 로그인 실패 |
 | 403 | `FORBIDDEN_ROLE` | 역할이 허용되지 않음 |
@@ -68,7 +68,6 @@
 | 404 | `NOT_FOUND` `NO_QUESTION` | 대상 없음 |
 | 409 | `ALREADY_DECIDED` `ALREADY_APPEALED` `ALREADY_SUBMITTED` `ALREADY_PROCESSING` | 이미 처리됨 |
 | 409 | `NO_COMPLETED_UNITS` `UNIT_NOT_COMPLETED` | 완료 단원 조건 위반 |
-| 409 | `NO_REVIEW_QUESTIONS` | 복습 범위의 문항을 모두 맞힘 |
 | 409 | `EXAM_NOT_ACTIVE` `EXAM_IN_PROGRESS` `SESSION_CLOSED` | 시험 상태 불일치 |
 | 412 | `CAMERA_REQUIRED` | 카메라 없이 시험 시작 |
 | 500 | `INTERNAL` | 서버 오류 |
@@ -88,7 +87,9 @@
 | --- | --- | --- |
 | 사용자 | `u-learner-1` | |
 | 과목 / 단원 / 섹션 | `saa` / `saa-u1` / `saa-u1-s1` | |
-| 서술형 문항(문제은행) / 시험 문항 | `q-saa-u1`, `q-saa-u1-b`, `q-saa-x1` / `ex-saa-1` | 서술형은 단원에 묶지 않고 태그로 분류 |
+| 문제은행 문항: 서술형 / 객관식 | `q-saa-u1`, `q-saa-x1` / `c-u1-01` | 단원에 묶지 않고 태그로 분류 |
+| 문제 세트 | `set-…` | |
+| 모의시험 문항 | `ex-saa-1` | |
 | 응시 기록 | `att-…` | |
 | 이의신청 = approval_id | `apl-…` | |
 | 차단 신고 = approval_id | `rpt-…` | |
@@ -115,10 +116,11 @@
 | POST | `/units/{unitId}/sections/{sectionId}/complete` | L | 섹션 완료 |
 | GET | `/learners/{userId}/progress?courseId=` | L(본인) | 진도 보고서 |
 | POST | `/tutor/ask` | L | 튜터 질문 |
-| GET | `/units/{unitId}/quiz/basic` | L | 단원 기본 문제(고정)와 내 풀이 현황 |
-| POST | `/quizzes/review` | L | 복습 문제 1개 (맞히지 못한 문항 중 무작위) |
-| POST | `/quiz-attempts` | L | 답안 제출·채점 |
-| GET | `/quiz-attempts` | L | 내 응시 기록 |
+| POST | `/units/{unitId}/quiz-sets` | L | 단원 문제 20문제 세트 받기 |
+| GET | `/quiz-sets` | L | 내 세트 목록 |
+| GET | `/quiz-sets/{setId}` | L | 세트 문항(제출 후에는 결과 포함) |
+| POST | `/quiz-sets/{setId}/submit` | L | 세트 제출·채점 |
+| GET | `/quiz-attempts` | L | 내 서술형 답안 기록 (이의신청 대상) |
 | POST | `/appeals` 🔑 | L | 이의신청 |
 | GET | `/appeals` | L | 내 이의신청 |
 | POST | `/block-reports` 🔑 | L | 차단 신고 |
@@ -252,7 +254,7 @@
 | 필드 | 계산 |
 | --- | --- |
 | `overallProgress` | 완료 섹션 수 ÷ 전체 섹션 수 (0~1) |
-| `quizAccuracy` | 응시 기록별 `finalScore ÷ maxScore`의 평균. 기록 없으면 `null` |
+| `quizAccuracy` | 단원 문제 채점 단위의 평균. 객관식 정답 1·오답 0, 서술형 `finalScore ÷ maxScore`. 기록 없으면 `null` |
 | `weakUnitIds` | `quizAccuracy < 0.7`인 단원 |
 | `coach` | 약점 단원 복습 + 다음 미완료 단원 안내 |
 
@@ -314,70 +316,95 @@
 
 ---
 
-## 6. 서술형 문제은행·채점
+## 6. 단원 문제 풀기 (문제은행 세트)
 
 ### 출제 규칙
 
 | 개념 | 규칙 |
 | --- | --- |
-| 문제은행 | 서술형 문항은 단원에 직접 묶지 않고 **태그**(`tags`)로 분류한다 |
+| 문제은행 | 문항은 객관식(`choice`)과 서술형(`essay`). 단원에 직접 묶지 않고 **태그**로 분류한다 |
 | 단원 문항 | 단원마다 태그가 있다. 문항 태그와 단원 태그가 하나라도 겹치면 그 단원 문항이다 |
 | 출제 범위 | 문항이 속한 **모든 단원을 완료**해야 출제된다. 예: `#ha-compute #global-infra` 문항은 1·4단원을 모두 완료해야 나온다 |
-| 기본 문제 (`basic`) | 단원마다 **고정**된 문항 목록. 누구에게나 같은 문항이 같은 순서로 나온다 |
-| 복습 (`review`) | 출제 범위 문항 중 **이미 맞힌 문항을 뺀 나머지에서 무작위 1개**. 기본 문제도 아직 못 맞혔으면 후보에 들어간다 |
-| 정답 | 그 문항의 풀이 중 **최종 점수가 만점**인 것이 하나라도 있으면 정답. 이의신청으로 만점 정정되어도 정답이 된다 |
+| 세트 구성 | **20문제** = 서술형 최대 2개 + 나머지 객관식. 모자라면 있는 만큼 |
+| 고르는 방식 | 매번 무작위. 단, **이미 맞힌 문항은 뒤로** 미룬다(못 맞힌 문항부터 채움) |
+| 맞힌 문항 | 객관식: 제출한 세트에서 한 번이라도 정답. 서술형: 최종 점수 만점(이의신청 정정 포함) |
 
-### GET `/units/{unitId}/quiz/basic` — L
+### POST `/units/{unitId}/quiz-sets` — L
 
-200: `BasicQuizSet`
+본문 없음. 200: `QuizSet` (`status: "in_progress"`, `result` 없음)
 
 ```json
 {
-  "unitId": "saa-u1", "unitTitle": "글로벌 인프라: 리전과 가용 영역",
-  "unitTags": ["global-infra"],
-  "questions": [{
-    "question": {
-      "id": "q-saa-u1", "courseId": "saa", "unitId": "saa-u1", "unitTitle": "…",
-      "tags": ["global-infra", "availability-zone"],
-      "prompt": "한 리전 안에 여러 가용 영역(AZ)을 두는 이유와 …",
-      "maxScore": 5,
-      "rubric": [
-        { "id": "r1", "criterion": "AZ가 물리적으로 격리되어 …", "points": 2 },
-        { "id": "r2", "criterion": "두 개 이상의 AZ에 분산 배치하는 방안을 제시", "points": 3 }
-      ]
+  "id": "set-…", "courseId": "saa", "unitId": "saa-u1", "unitTitle": "글로벌 인프라: 리전과 가용 영역",
+  "status": "in_progress",
+  "items": [
+    {
+      "no": 1, "type": "choice",
+      "question": {
+        "id": "c-u1-10", "courseId": "saa", "unitId": "saa-u1", "unitTitle": "…",
+        "tags": ["global-infra"],
+        "prompt": "여러 AZ에 배포했을 때 늘어나는 것은?",
+        "choices": ["단일 장애 지점", "AZ 간 데이터 전송 비용", "리전 수", "IAM 사용자 수"]
+      }
     },
-    "attempts": 1, "bestScore": 5, "correct": true
-  }],
-  "pool": { "total": 3, "correct": 1, "remaining": 2 }
+    {
+      "no": 19, "type": "essay",
+      "question": { "...EssayQuestion": "", "tags": ["global-infra", "edge"], "maxScore": 4, "rubric": [ "..." ] }
+    }
+  ],
+  "pool": { "total": 21, "correct": 3 },
+  "createdAt": "…"
 }
 ```
 
-- `pool`: 이 단원 복습 범위(출제 가능한 단원 문항 전체) 중 맞힌 수와 남은 수.
-- 오류: `404 NOT_FOUND`, `403 NOT_ENROLLED`, `409 UNIT_NOT_COMPLETED`
+- 객관식 정답·해설, 서술형 인정 키워드는 **넣지 않는다**(제출 후 결과에만).
+- `question.unitId`는 이번에 어느 단원으로 출제했는지다.
+- `pool`: 출제 범위 문항 수와 그중 이미 맞힌 수(출제 시점).
+- 오류: `404 NOT_FOUND`, `403 NOT_ENROLLED`, `409 UNIT_NOT_COMPLETED`, `404 NO_QUESTION`
 
-### POST `/quizzes/review` — L
+### GET `/quiz-sets` — L
+
+200: `QuizSetSummary[]` (최신순)
 
 ```json
-// 요청
-{ "courseId": "saa", "unitId": "saa-u1" }   // unitId 생략 = 완료한 단원 전체에서
-// 200 ReviewQuizResponse
-{
-  "question": { "...EssayQuestion": "", "unitId": "saa-u1" },
-  "pool": { "total": 3, "correct": 1, "remaining": 2 }
+[{ "id": "set-…", "unitId": "saa-u1", "unitTitle": "…", "status": "submitted", "itemCount": 20, "createdAt": "…", "submittedAt": "…", "accuracy": 0.85 }]
+```
+
+### GET `/quiz-sets/{setId}` — L
+
+200: `QuizSet`. 제출한 세트면 `result`가 있다. 본인 세트가 아니면 `404 NOT_FOUND`.
+
+### POST `/quiz-sets/{setId}/submit` — L
+
+```json
+// 요청: 문항 ID → 객관식은 고른 보기 번호(0부터), 서술형은 답안 문자열. 빈 문항은 생략(오답·0점)
+{ "answers": { "c-u1-10": 1, "c-u1-03": 1, "q-saa-u1-c": "엣지 로케이션은 사용자 가까이에 콘텐츠를 캐시해 …" } }
+```
+
+200: 제출된 `QuizSet` (`status: "submitted"`, `result` 포함)
+
+```json
+"result": {
+  "choice": { "total": 18, "correct": 16 },
+  "essay": { "total": 2, "score": 4, "maxScore": 8 },
+  "accuracy": 0.85,
+  "items": [
+    { "no": 1, "type": "choice", "questionId": "c-u1-10", "chosen": 1, "answer": 1, "correct": true, "explanation": "AZ 간 트래픽에는 데이터 전송 요금이 붙는다. …" },
+    { "no": 19, "type": "essay", "questionId": "q-saa-u1-c", "attemptId": "att-…", "finalScore": 0, "maxScore": 4, "correct": false }
+  ]
 }
 ```
 
-- `question.unitId`는 이번에 어느 단원으로 출제했는지다. 답안 제출 때 그대로 보낸다.
-- `pool`은 이번 문항을 고르기 전 기준이다.
-- 오류: `409 NO_COMPLETED_UNITS`, `409 UNIT_NOT_COMPLETED`, `409 NO_REVIEW_QUESTIONS`(모두 맞힘), `404 NO_QUESTION`(범위에 문항 없음), `403 NOT_ENROLLED`
-- 모범 답안·인정 키워드는 응답에 넣지 않는다(서버에만 저장).
+- 서술형은 채점 기준별로 채점해 `QuizAttempt`로 저장한다(`setId` 포함). 항목별 득점·근거는 `GET /quiz-attempts`에서 `attemptId`로 찾는다. 이의신청도 이 `attemptId`로 한다.
+- `result`는 조회할 때마다 다시 계산한다. 서술형이 이의신청으로 정정되면 `finalScore`·`accuracy`가 바뀐다.
+- `accuracy` = (객관식 정답 수 + Σ 서술형 최종 점수/배점) ÷ 문항 수.
+- 오류: `404 NOT_FOUND`, `409 ALREADY_SUBMITTED`
 
-### POST `/quiz-attempts` — L
+### GET `/quiz-attempts` — L
+
+200: 내 서술형 `QuizAttempt[]` (최신순)
 
 ```json
-// 요청
-{ "questionId": "q-saa-u4", "unitId": "saa-u4", "mode": "basic", "answer": "두 복제본이 한꺼번에 내려가 …" }
-// 200 QuizAttempt
 {
   "id": "att-…", "userId": "u-learner-1",
   "question": { "...EssayQuestion": "" },
@@ -389,21 +416,16 @@
   }],
   "totalScore": 2, "maxScore": 5, "finalScore": 2,
   "status": "graded",
-  "mode": "basic",
+  "setId": "set-…",
   "correct": false,
   "submittedAt": "…"
 }
 ```
 
-- `mode`: 이 풀이가 기본 문제인지 복습인지(`basic` | `review`). 같은 문항을 여러 번 풀 수 있다.
-- `correct`: `finalScore === maxScore`. 이의신청으로 만점 정정되면 서버가 `true`로 바꾼다.
 - `totalScore` = 최초 채점 점수(변하지 않음), `finalScore` = 이의신청 반영 최종 점수.
+- `correct`: `finalScore === maxScore`. 이의신청으로 만점 정정되면 서버가 `true`로 바꾼다.
 - `status`: `graded` → `appealed` → `corrected` | `maintained`. 이의신청하면 `appealId`가 생긴다.
-- 오류: `400 EMPTY_ANSWER`, `400 QUESTION_NOT_IN_UNIT`(그 단원 태그가 없는 문항), `400 INVALID_MODE`, `404 NOT_FOUND`, `409 UNIT_NOT_COMPLETED`
-
-### GET `/quiz-attempts` — L
-
-200: 내 `QuizAttempt[]` (최신순)
+- `setId`가 없는 기록은 세트 방식 이전의 시드 데이터다.
 
 ---
 
@@ -853,7 +875,8 @@ GET `/admin/vision/board` → `VisionBoard`. 프론트는 `refreshSec`(5초)마�
 | `TutorResponse.status` | `answered` `not_found` `blocked` |
 | `BlockInfo.stage` / `HarnessStage` | `pre` `post` `limit` |
 | `AttemptStatus` | `graded` `appealed` `corrected` `maintained` |
-| `QuizMode` | `basic`(단원 기본 문제) `review`(복습) |
+| `QuizSetItem.type` | `choice`(객관식) `essay`(서술형) |
+| `QuizSet.status` | `in_progress` `submitted` |
 | `AppealStatus` | `ai_reviewing` `pending_instructor` `corrected` `maintained` |
 | `AppealDecision.action` | `correct` `maintain` |
 | `AiClassification` | `violation` `false_positive` `undecided` |
@@ -873,7 +896,7 @@ GET `/admin/vision/board` → `VisionBoard`. 프론트는 `refreshSec`(5초)마�
 | `auth.ts` | `User`, `LoginRequest/Response`, `TestAccount` |
 | `learning.ts` | `Course`, `Section`, `UnitSummary/Detail`, `ProgressReport` |
 | `tutor.ts` | `TutorAskRequest`, `TutorResponse`, `Citation`, `BlockInfo`, `TutorUsage` |
-| `assessment.ts` | `EssayQuestion`, `RubricItem`, `QuizAttempt`, `QuizMode`, `BasicQuizSet`, `QuestionStatus`, `ReviewPoolStats`, `GradedItem`, `Appeal`, `AiReviewItem`, 요청 타입 |
+| `assessment.ts` | `EssayQuestion`, `RubricItem`, `QuizAttempt`, `ChoiceQuestion`, `QuizSet`, `QuizSetItem`, `QuizSetResult`, `QuizSetSummary`, `GradedItem`, `Appeal`, `AiReviewItem`, 요청 타입 |
 | `guardrail.ts` | `BlockReport`, 요청 타입 |
 | `exam.ts` | `ExamSession`, `ExamResult`, `VisionMessage`, `BoardState` |
 | `admin.ts` | 관리자 화면 전체 타입 |

@@ -23,7 +23,7 @@ export function ProgressPage() {
       <div className="grid gap-3 md:grid-cols-4">
         <Stat label="전체 진도율" value={pct(p.overallProgress)} sub="완료 섹션 / 전체 섹션" />
         <Stat label="완료 단원" value={`${p.completedUnits} / ${p.totalUnits}`} />
-        <Stat label="서술형 정답률" value={pct(p.quizAccuracy)} sub="최종 점수 기준" />
+        <Stat label="단원 문제 정답률" value={pct(p.quizAccuracy)} sub="객관식 + 서술형 최종 점수" />
         <Stat label="연속 학습" value={`${p.studyStreakDays}일`} />
       </div>
 

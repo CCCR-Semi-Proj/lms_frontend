@@ -5,14 +5,12 @@ import type {
   CreateBlockReportRequest,
   ExamResult,
   ExamSession,
-  ReviewQuizRequest,
   LoginRequest,
   ProgressReport,
   QuizAttempt,
-  ReviewQuizResponse,
-  BasicQuizSet,
+  QuizSetSummary,
+  SubmitQuizSetRequest,
   StartExamRequest,
-  SubmitAnswerRequest,
   SubmitExamRequest,
   TestAccount,
   TutorAskRequest,
@@ -22,9 +20,9 @@ import type {
   VisionMessage,
 } from '@/api/types'
 import { COURSES, EXAM_QUESTIONS, EXAM_RULES, UNITS } from '../db/content'
-import { UNIT_QUIZ } from '../db/questionBank'
-import { findQuestion, isEligible, poolStats, questionStatus, reviewCandidates, unitPool, unitTags } from '../logic/questionBank'
-import { addAudit, nextId, now, type MockDb } from '../db'
+import { ESSAY_QUESTIONS } from '../db/questionBank'
+import { findQuestion, pickSet, toQuizSet } from '../logic/questionBank'
+import { addAudit, nextId, now, type MockDb, type QuizSetRow } from '../db'
 import { essayToQuestion, gradeStrict, reviewLenient } from '../logic/grading'
 import { runTutor, userCompletedUnits } from '../logic/tutor'
 import { fail, idempotent, route } from './util'
@@ -53,21 +51,27 @@ function assertEnrolled(user: User, courseId: string) {
 export function buildProgress(db: MockDb, userId: string, courseId: string): ProgressReport {
   const units = UNITS.filter((u) => u.courseId === courseId)
   const attempts = db.attempts.filter((a) => a.userId === userId && a.question.courseId === courseId)
+  const sets = db.quizSets.filter((s) => s.userId === userId && s.courseId === courseId && s.status === 'submitted')
+  /** 채점 단위 하나당 0~1 점수: 객관식은 정답 1/오답 0, 서술형은 최종 점수 ÷ 배점 */
+  const scoresOf = (unitId?: string) => [
+    ...sets.filter((s) => !unitId || s.unitId === unitId).flatMap((s) => (s.choiceResults ?? []).map((r) => (r.correct ? 1 : 0))),
+    ...attempts.filter((a) => !unitId || a.question.unitId === unitId).map((a) => a.finalScore / a.maxScore),
+  ]
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
   const rows = units.map((u) => {
     const s = unitSummary(db, userId, u)
-    const ua = attempts.filter((a) => a.question.unitId === u.id)
-    const acc = ua.length ? ua.reduce((sum, a) => sum + a.finalScore / a.maxScore, 0) / ua.length : null
-    return { unitId: u.id, title: s.title, order: u.order, progressRate: s.completedSectionIds.length / u.sections.length, quizAccuracy: acc, quizAttempts: ua.length, completed: s.completed }
+    const solved = sets.filter((x) => x.unitId === u.id).length + attempts.filter((a) => a.question.unitId === u.id && !a.setId).length
+    return { unitId: u.id, title: s.title, order: u.order, progressRate: s.completedSectionIds.length / u.sections.length, quizAccuracy: avg(scoresOf(u.id)), quizAttempts: solved, completed: s.completed }
   })
   const totalSections = units.reduce((s, u) => s + u.sections.length, 0)
   const doneSections = rows.reduce((s, r, i) => s + r.progressRate * units[i].sections.length, 0)
-  const withQuiz = attempts.length ? attempts.reduce((s, a) => s + a.finalScore / a.maxScore, 0) / attempts.length : null
+  const withQuiz = avg(scoresOf())
   const weak = rows.filter((r) => r.quizAccuracy !== null && r.quizAccuracy < 0.7).map((r) => r.unitId)
   const next = rows.find((r) => !r.completed)
   const coach = [
     ...weak.map((id) => {
       const r = rows.find((x) => x.unitId === id)!
-      return { id: 'c-' + id, unitId: id, title: `「${r.title}」 복습 추천`, detail: `서술형 정답률 ${Math.round((r.quizAccuracy ?? 0) * 100)}%. 채점 근거에서 빠진 항목을 다시 읽고 AI 문제를 한 번 더 풀어 보세요.` }
+      return { id: 'c-' + id, unitId: id, title: `「${r.title}」 복습 추천`, detail: `단원 문제 정답률 ${Math.round((r.quizAccuracy ?? 0) * 100)}%. 틀린 문제의 해설과 채점 근거를 다시 읽고 단원 문제를 한 번 더 풀어 보세요.` }
     }),
     ...(next ? [{ id: 'c-next', unitId: next.unitId, title: `다음 학습: 「${next.title}」`, detail: `진도 ${Math.round(next.progressRate * 100)}%. 이 단원을 완료하면 해당 범위에서 문제가 출제됩니다.` }] : []),
   ]
@@ -163,68 +167,84 @@ export const learnerHandlers = [
     { latency: [700, 1400] },
   ),
 
-  /* ---------- AI가 질문하기 (서술형) ---------- */
-  /* 단원별 기본 문제: 고정 목록 + 내 풀이 현황 */
-  route('get', '/units/:unitId/quiz/basic', ['learner'], ({ db, user, params }) => {
+  /* ---------- 단원 문제 풀기 ---------- */
+  /* ---------- 단원 문제 풀기: 문제은행 20문제 세트 ---------- */
+  route('post', '/units/:unitId/quiz-sets', ['learner'], ({ db, user, params }) => {
     const unit = UNITS.find((u) => u.id === params.unitId) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
     assertEnrolled(user, unit.courseId)
     const completed = userCompletedUnits(db, user.id, unit.courseId)
     if (!completed.includes(unit.id)) fail(409, 'UNIT_NOT_COMPLETED', '아직 완료하지 않은 단원입니다. 단원을 완료하면 문제를 풀 수 있습니다.')
-    const basic = (UNIT_QUIZ[unit.id]?.basicQuestionIds ?? []).map((id) => findQuestion(id)!).filter(Boolean)
-    const { all } = reviewCandidates(db, user.id, [unit.id], completed)
-    return {
+    const { picked, pool } = pickSet(db, user.id, unit.id, completed)
+    if (!picked.length) fail(404, 'NO_QUESTION', '이 단원에 출제할 문항이 없습니다.')
+    const row: QuizSetRow = {
+      id: nextId(db, 'set'),
+      userId: user.id,
+      courseId: unit.courseId,
       unitId: unit.id,
-      unitTitle: unit.title,
-      unitTags: unitTags(unit.id),
-      questions: basic.map((q) => questionStatus(db, user.id, q, unit.id)),
-      pool: poolStats(db, user.id, all.map((x) => x.q)),
-    } satisfies BasicQuizSet
-  }),
-
-  /* 복습: 출제 범위에서 이미 맞힌 문항을 뺀 나머지 중 무작위 1개 */
-  route('post', '/quizzes/review', ['learner'], async ({ db, user, body }) => {
-    const { courseId, unitId } = await body<ReviewQuizRequest>()
-    assertEnrolled(user, courseId)
-    const completed = userCompletedUnits(db, user.id, courseId)
-    if (!completed.length) fail(409, 'NO_COMPLETED_UNITS', '완료한 단원이 없습니다. 단원을 먼저 완료하면 그 범위에서 출제됩니다.')
-    if (unitId && !completed.includes(unitId)) fail(409, 'UNIT_NOT_COMPLETED', '아직 완료하지 않은 단원에서는 출제할 수 없습니다.')
-    const { all, remaining } = reviewCandidates(db, user.id, unitId ? [unitId] : completed, completed)
-    if (!all.length) fail(404, 'NO_QUESTION', '해당 범위의 문항이 없습니다.')
-    if (!remaining.length) fail(409, 'NO_REVIEW_QUESTIONS', '이 범위의 문제를 모두 맞혔습니다. 다른 단원을 복습하거나 다음 단원을 학습하세요.')
-    const pick = remaining[Math.floor(Math.random() * remaining.length)]
-    return {
-      question: essayToQuestion(pick.q, pick.unitId),
-      pool: poolStats(db, user.id, all.map((x) => x.q)),
-    } satisfies ReviewQuizResponse
+      items: picked.map((q, i) => ({ no: i + 1, type: q.type, questionId: q.id })),
+      pool,
+      status: 'in_progress',
+      createdAt: now(),
+    }
+    db.quizSets.unshift(row)
+    return toQuizSet(db, row)
   }, { latency: [500, 900] }),
 
-  route('post', '/quiz-attempts', ['learner'], async ({ db, user, body }) => {
-    const { questionId, unitId, mode, answer } = await body<SubmitAnswerRequest>()
-    const essay = findQuestion(questionId) ?? fail(404, 'NOT_FOUND', '문항을 찾을 수 없습니다.')
-    assertEnrolled(user, essay.courseId)
-    if (!unitPool(unitId).some((q) => q.id === questionId)) fail(400, 'QUESTION_NOT_IN_UNIT', '이 단원의 문항이 아닙니다.')
-    if (!isEligible(essay, userCompletedUnits(db, user.id, essay.courseId))) fail(409, 'UNIT_NOT_COMPLETED', '완료한 단원의 문항만 제출할 수 있습니다.')
-    if (mode !== 'basic' && mode !== 'review') fail(400, 'INVALID_MODE', '출제 방식이 올바르지 않습니다.')
-    if (!answer?.trim()) fail(400, 'EMPTY_ANSWER', '답안을 입력하세요.')
-    const items = gradeStrict(essay, answer, unitId)
-    const total = items.reduce((s, i) => s + i.earned, 0)
-    const max = essay.rubric.reduce((s, r) => s + r.points, 0)
-    const attempt: QuizAttempt = {
-      id: nextId(db, 'att'),
-      userId: user.id,
-      question: essayToQuestion(essay, unitId),
-      answer,
-      items,
-      totalScore: total,
-      maxScore: max,
-      finalScore: total,
-      status: 'graded',
-      mode,
-      correct: total === max,
-      submittedAt: now(),
+  route('get', '/quiz-sets', ['learner'], ({ db, user }) =>
+    db.quizSets
+      .filter((s) => s.userId === user.id)
+      .map<QuizSetSummary>((s) => {
+        const full = toQuizSet(db, s)
+        return { id: s.id, unitId: s.unitId, unitTitle: full.unitTitle, status: s.status, itemCount: s.items.length, createdAt: s.createdAt, submittedAt: s.submittedAt, accuracy: full.result?.accuracy }
+      }),
+  ),
+
+  route('get', '/quiz-sets/:setId', ['learner'], ({ db, user, params }) => {
+    const row = db.quizSets.find((s) => s.id === params.setId && s.userId === user.id) ?? fail(404, 'NOT_FOUND', '문제 세트를 찾을 수 없습니다.')
+    return toQuizSet(db, row)
+  }),
+
+  /* 세트 제출: 객관식은 즉시 채점, 서술형은 채점 기준별로 채점해 QuizAttempt로 저장(이의신청 대상) */
+  route('post', '/quiz-sets/:setId/submit', ['learner'], async ({ db, user, params, body }) => {
+    const row = db.quizSets.find((s) => s.id === params.setId && s.userId === user.id) ?? fail(404, 'NOT_FOUND', '문제 세트를 찾을 수 없습니다.')
+    if (row.status === 'submitted') fail(409, 'ALREADY_SUBMITTED', '이미 제출한 문제 세트입니다.')
+    const { answers = {} } = await body<SubmitQuizSetRequest>()
+    const choiceResults: NonNullable<QuizSetRow['choiceResults']> = []
+    const essayAttemptIds: Record<string, string> = {}
+    for (const it of row.items) {
+      const q = findQuestion(it.questionId)!
+      const a = answers[q.id]
+      if (q.type === 'choice') {
+        const chosen = typeof a === 'number' && a >= 0 && a < q.choices.length ? a : null
+        choiceResults.push({ questionId: q.id, chosen, correct: chosen === q.answer })
+      } else {
+        const answer = typeof a === 'string' ? a.trim() : ''
+        const items = gradeStrict(q, answer || '(미작성)', row.unitId)
+        const total = answer ? items.reduce((s, i) => s + i.earned, 0) : 0
+        const max = q.rubric.reduce((s, r) => s + r.points, 0)
+        const attempt: QuizAttempt = {
+          id: nextId(db, 'att'),
+          userId: user.id,
+          question: essayToQuestion(q, row.unitId),
+          answer: answer || '(미작성)',
+          items: answer ? items : items.map((i) => ({ ...i, earned: 0, rationale: '답안을 작성하지 않았습니다.' })),
+          totalScore: total,
+          maxScore: max,
+          finalScore: total,
+          status: 'graded',
+          setId: row.id,
+          correct: total === max,
+          submittedAt: now(),
+        }
+        db.attempts.unshift(attempt)
+        essayAttemptIds[q.id] = attempt.id
+      }
     }
-    db.attempts.unshift(attempt)
-    return attempt
+    row.choiceResults = choiceResults
+    row.essayAttemptIds = essayAttemptIds
+    row.status = 'submitted'
+    row.submittedAt = now()
+    return toQuizSet(db, row)
   }, { latency: [900, 1500] }),
 
   route('get', '/quiz-attempts', ['learner'], ({ db, user }) => db.attempts.filter((a) => a.userId === user.id)),
@@ -237,7 +257,7 @@ export const learnerHandlers = [
       const attempt = db.attempts.find((a) => a.id === attemptId && a.userId === user.id) ?? fail(404, 'NOT_FOUND', '본인의 답안이 아닙니다.')
       if (attempt.appealId) fail(409, 'ALREADY_APPEALED', '이미 이의신청한 답안입니다.')
       if (!reason?.trim()) fail(400, 'EMPTY_REASON', '이의신청 사유를 입력하세요.')
-      const essay = findQuestion(attempt.question.id)!
+      const essay = ESSAY_QUESTIONS.find((e) => e.id === attempt.question.id)!
       const id = nextId(db, 'apl')
       const appeal: Appeal = {
         id,

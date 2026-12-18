@@ -5,10 +5,10 @@
  */
 import type { AiReviewItem, EssayQuestion, GradedItem } from '@/api/types'
 import { UNITS } from '../db/content'
-import type { BankQuestion } from '../db/questionBank'
+import type { BankEssay } from '../db/questionBank'
 
 /** 문제은행 문항을 API 응답 형태로. unitId = 이번에 출제한 단원 */
-export function essayToQuestion(e: BankQuestion, unitId: string): EssayQuestion {
+export function essayToQuestion(e: BankEssay, unitId: string): EssayQuestion {
   const unit = UNITS.find((u) => u.id === unitId)!
   return {
     id: e.id,
@@ -40,7 +40,7 @@ function unitSource(unitId: string) {
   return `${sec.source.title} (${sec.source.docId} v${sec.source.docVersion}) · ${unit.title}`
 }
 
-export function gradeStrict(e: BankQuestion, answer: string, unitId: string): GradedItem[] {
+export function gradeStrict(e: BankEssay, answer: string, unitId: string): GradedItem[] {
   return e.rubric.map((r) => {
     const sentence = findSentence(answer, r.strict)
     return {
@@ -56,7 +56,7 @@ export function gradeStrict(e: BankQuestion, answer: string, unitId: string): Gr
   })
 }
 
-export function reviewLenient(e: BankQuestion, answer: string, original: GradedItem[], unitId: string) {
+export function reviewLenient(e: BankEssay, answer: string, original: GradedItem[], unitId: string) {
   const items: AiReviewItem[] = e.rubric.map((r) => {
     const orig = original.find((o) => o.rubricId === r.id)
     const sentence = findSentence(answer, r.lenient)

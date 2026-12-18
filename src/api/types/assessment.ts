@@ -7,9 +7,6 @@ export interface RubricItem {
   points: number
 }
 
-/** 출제 방식: basic = 단원별 고정 기본 문제, review = 맞히지 못한 문항 중 무작위 복습 */
-export type QuizMode = 'basic' | 'review'
-
 /**
  * 문제은행의 서술형 문항.
  * 문항은 태그로 분류되고, 단원의 태그와 겹치면 그 단원 문항이다.
@@ -48,56 +45,91 @@ export interface QuizAttempt {
   /** 이의신청으로 정정되면 최종 점수, 아니면 totalScore와 같음 */
   finalScore: number
   status: AttemptStatus
-  mode: QuizMode
-  /** 정답 = 최종 점수가 만점. 이의신청으로 만점이 되면 정답으로 바뀐다. 복습 출제에서 제외하는 기준 */
+  /** 이 서술형 답안이 제출된 문제 세트 */
+  setId?: string
+  /** 정답 = 최종 점수가 만점. 이의신청으로 만점이 되면 정답으로 바뀐다. 출제 시 뒤로 미루는 기준 */
   correct: boolean
   appealId?: string
   submittedAt: ISODateString
 }
 
-/** 복습 대상 집계: 출제 범위 문항 수, 그중 맞힌 수, 남은(복습 대상) 수 */
-export interface ReviewPoolStats {
-  total: number
-  correct: number
-  remaining: number
-}
+/* ---------- 단원 문제 풀기 (문제은행 20문제 세트) ---------- */
 
-/** 단원 기본 문제 하나와 내 풀이 현황 */
-export interface QuestionStatus {
-  question: EssayQuestion
-  attempts: number
-  /** 최종 점수 기준 최고점. 풀지 않았으면 null */
-  bestScore: number | null
-  correct: boolean
-}
-
-export interface BasicQuizSet {
+/** 객관식 문항. 정답·해설은 세트 제출 후 결과에만 담긴다 */
+export interface ChoiceQuestion {
+  id: string
+  courseId: string
   unitId: string
   unitTitle: string
-  unitTags: string[]
-  questions: QuestionStatus[]
-  /** 이 단원 복습 범위 집계 */
-  pool: ReviewPoolStats
+  tags: string[]
+  prompt: string
+  choices: string[]
 }
 
-export interface ReviewQuizRequest {
+export type QuizSetItem =
+  | { no: number; type: 'choice'; question: ChoiceQuestion }
+  | { no: number; type: 'essay'; question: EssayQuestion }
+
+export type QuizSetItemResult =
+  | {
+      no: number
+      type: 'choice'
+      questionId: string
+      /** 고른 보기 (0부터). 답하지 않았으면 null */
+      chosen: number | null
+      answer: number
+      correct: boolean
+      explanation: string
+    }
+  | {
+      no: number
+      type: 'essay'
+      questionId: string
+      /** 서술형은 QuizAttempt로 저장된다. 이의신청은 이 attemptId로 한다 */
+      attemptId: string
+      /** 이의신청 정정을 반영한 최종 점수 */
+      finalScore: number
+      maxScore: number
+      correct: boolean
+    }
+
+export interface QuizSetResult {
+  choice: { total: number; correct: number }
+  essay: { total: number; score: number; maxScore: number }
+  /** (객관식 정답 수 + 서술형 최종 점수/배점 합) ÷ 문항 수, 0~1 */
+  accuracy: number
+  items: QuizSetItemResult[]
+}
+
+export interface QuizSet {
+  id: string
   courseId: string
-  /** 생략하면 완료한 단원 전체에서 */
-  unitId?: string
-}
-
-export interface ReviewQuizResponse {
-  question: EssayQuestion
-  /** 이번 문항을 고르기 전 기준 집계 */
-  pool: ReviewPoolStats
-}
-
-export interface SubmitAnswerRequest {
-  questionId: string
-  /** 어느 단원으로 출제된 문항인지 (출제 응답의 question.unitId) */
   unitId: string
-  mode: QuizMode
-  answer: string
+  unitTitle: string
+  status: 'in_progress' | 'submitted'
+  items: QuizSetItem[]
+  /** 출제 범위 문항 수와 그중 이미 맞힌 수 (출제 시점 기준) */
+  pool: { total: number; correct: number }
+  createdAt: ISODateString
+  submittedAt?: ISODateString
+  /** 제출 후에만 있음. 서술형 점수는 조회할 때 최종 점수로 다시 계산한다 */
+  result?: QuizSetResult
+}
+
+export interface QuizSetSummary {
+  id: string
+  unitId: string
+  unitTitle: string
+  status: 'in_progress' | 'submitted'
+  itemCount: number
+  createdAt: ISODateString
+  submittedAt?: ISODateString
+  accuracy?: number
+}
+
+export interface SubmitQuizSetRequest {
+  /** 문항 ID → 객관식은 고른 보기 번호(0부터), 서술형은 답안 문자열. 빈 문항은 생략 */
+  answers: Record<string, number | string>
 }
 
 /* ---------- 이의신청 (A-4 HITL) ---------- */

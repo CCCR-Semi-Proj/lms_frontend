@@ -26,11 +26,12 @@ export const tutorApi = {
 }
 
 export const quizApi = {
-  /** 단원별 고정 기본 문제와 내 풀이 현황 */
-  basic: (unitId: string) => api.get<T.BasicQuizSet>(`/units/${unitId}/quiz/basic`),
-  /** 맞히지 못한 문항 중 무작위 1개 */
-  review: (body: T.ReviewQuizRequest) => api.post<T.ReviewQuizResponse>('/quizzes/review', body),
-  submit: (body: T.SubmitAnswerRequest) => api.post<T.QuizAttempt>('/quiz-attempts', body),
+  /** 단원 문제 풀기: 문제은행에서 20문제 세트를 새로 낸다 */
+  createSet: (unitId: string) => api.post<T.QuizSet>(`/units/${unitId}/quiz-sets`),
+  sets: () => api.get<T.QuizSetSummary[]>('/quiz-sets'),
+  set: (setId: string) => api.get<T.QuizSet>(`/quiz-sets/${setId}`),
+  submitSet: (setId: string, body: T.SubmitQuizSetRequest) => api.post<T.QuizSet>(`/quiz-sets/${setId}/submit`, body),
+  /** 서술형 답안 기록 (이의신청 대상) */
   myAttempts: () => api.get<T.QuizAttempt[]>('/quiz-attempts'),
 }
 
