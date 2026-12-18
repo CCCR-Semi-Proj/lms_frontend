@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileJson, FolderPlus, Plus, RefreshCw, Upload } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { adminApi } from '@/api/endpoints'
 import type { AdminUnit, ContentDocument, ContentStatus, ImportSectionsRequest } from '@/api/types'
 import { Badge, Button, Card, cn, ErrorBox, Input, Label, PageHeader, Prose, Select, Spinner, Table, Td, Textarea } from '@/components/ui'
@@ -182,6 +182,11 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
   const [open, setOpen] = useState(false)
   const [json, setJson] = useState('')
   const [parseError, setParseError] = useState('')
+  const panelRef = useRef<HTMLDivElement>(null)
+  // 패널이 열리면 화면에 보이도록 스크롤한다
+  useEffect(() => {
+    if (open) panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [open])
 
   const importSections = useMutation({
     mutationFn: (req: ImportSectionsRequest) => adminApi.importSections(unit.id, req),
@@ -203,6 +208,26 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
 
   return (
     <div className="space-y-4">
+      {open && (
+        <div ref={panelRef}>
+        <Card title={<span className="flex items-center gap-1.5"><FileJson className="size-4" /> 섹션 일괄 등록 (JSON)</span>}>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label>JSON 파일 또는 붙여넣기</Label>
+              <button type="button" className="text-[11px] text-brand-600 hover:underline" onClick={() => setJson(IMPORT_SAMPLE)}>예시 넣기</button>
+            </div>
+            <Input type="file" accept=".json,application/json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setJson(await f.text()) }} />
+            <Textarea rows={10} value={json} onChange={(e) => setJson(e.target.value)} className="font-mono text-xs" placeholder='{ "sections": [{ "key", "title", "kind", "body" }] }' />
+            <p className="text-[11px] text-slate-400">같은 key는 수정, 새 key는 추가합니다. 삭제는 하지 않습니다. 섹션은 학습 화면용이며 문서·임베딩과 무관합니다.</p>
+            {parseError && <p className="text-xs text-rose-600">{parseError}</p>}
+            <ErrorBox error={importSections.error} />
+            {importSections.data && <p className="text-xs text-emerald-700">추가 {importSections.data.created}개, 수정 {importSections.data.updated}개를 반영했습니다.</p>}
+            <Button disabled={!json.trim()} loading={importSections.isPending} onClick={run}>섹션 등록</Button>
+          </div>
+        </Card>
+        </div>
+      )}
+
       <Card
         title="섹션 목록"
         bodyClassName="p-0"
@@ -231,23 +256,6 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
         </Card>
       )}
 
-      {open && (
-        <Card title={<span className="flex items-center gap-1.5"><FileJson className="size-4" /> 섹션 일괄 등록 (JSON)</span>}>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label>JSON 파일 또는 붙여넣기</Label>
-              <button type="button" className="text-[11px] text-brand-600 hover:underline" onClick={() => setJson(IMPORT_SAMPLE)}>예시 넣기</button>
-            </div>
-            <Input type="file" accept=".json,application/json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setJson(await f.text()) }} />
-            <Textarea rows={10} value={json} onChange={(e) => setJson(e.target.value)} className="font-mono text-xs" placeholder='{ "sections": [{ "key", "title", "kind", "body" }] }' />
-            <p className="text-[11px] text-slate-400">같은 key는 수정, 새 key는 추가합니다. 삭제는 하지 않습니다. 섹션은 학습 화면용이며 문서·임베딩과 무관합니다.</p>
-            {parseError && <p className="text-xs text-rose-600">{parseError}</p>}
-            <ErrorBox error={importSections.error} />
-            {importSections.data && <p className="text-xs text-emerald-700">추가 {importSections.data.created}개, 수정 {importSections.data.updated}개를 반영했습니다.</p>}
-            <Button disabled={!json.trim()} loading={importSections.isPending} onClick={run}>섹션 등록</Button>
-          </div>
-        </Card>
-      )}
     </div>
   )
 }
