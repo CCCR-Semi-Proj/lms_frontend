@@ -1,5 +1,7 @@
 import { clsx } from 'clsx'
 import { Loader2 } from 'lucide-react'
+import Markdown, { type Components } from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 import { errorMessage } from '@/lib/query'
 
@@ -198,18 +200,43 @@ export function Modal({ open, onClose, title, children, width = 'max-w-lg' }: { 
   )
 }
 
-/** 간단한 마크다운 렌더 (## 소제목, - 목록, 1. 목록, 문단) */
+/** 마크다운 렌더 (GFM: 표·취소선·체크리스트). 원본 HTML은 렌더하지 않는다 */
+const proseComponents: Components = {
+  h1: ({ children }) => <h3 className="pt-3 text-lg font-semibold text-slate-900">{children}</h3>,
+  h2: ({ children }) => <h4 className="pt-2 text-base font-semibold text-slate-900">{children}</h4>,
+  h3: ({ children }) => <h5 className="pt-1 text-[15px] font-semibold text-slate-900">{children}</h5>,
+  h4: ({ children }) => <h5 className="pt-1 text-[15px] font-semibold text-slate-900">{children}</h5>,
+  ul: ({ children }) => <ul className="list-disc space-y-1 pl-6 marker:text-brand-500">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal space-y-1 pl-6 marker:text-slate-500">{children}</ol>,
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-brand-600 underline underline-offset-2 hover:text-brand-700">
+      {children}
+    </a>
+  ),
+  blockquote: ({ children }) => <blockquote className="border-l-4 border-slate-200 pl-3 text-slate-600">{children}</blockquote>,
+  pre: ({ children }) => <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 text-[13px] leading-6 text-slate-100">{children}</pre>,
+  code: ({ className, children }) =>
+    className ? (
+      <code className={className}>{children}</code>
+    ) : (
+      <code className="rounded bg-slate-100 px-1 py-0.5 text-[13px] text-slate-800">{children}</code>
+    ),
+  table: ({ children }) => (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-sm">{children}</table>
+    </div>
+  ),
+  th: ({ children }) => <th className="border border-slate-200 bg-slate-50 px-3 py-1.5 text-left font-semibold text-slate-900">{children}</th>,
+  td: ({ children }) => <td className="border border-slate-200 px-3 py-1.5">{children}</td>,
+  hr: () => <hr className="border-slate-200" />,
+}
+
 export function Prose({ text }: { text: string }) {
-  const blocks = text.split('\n')
   return (
     <div className="space-y-2 text-[15px] leading-7 text-slate-700">
-      {blocks.map((line, i) => {
-        if (line.startsWith('## ')) return <h4 key={i} className="pt-2 text-base font-semibold text-slate-900">{line.slice(3)}</h4>
-        if (line.startsWith('- ')) return <div key={i} className="flex gap-2 pl-1"><span className="text-brand-500">•</span><span>{line.slice(2)}</span></div>
-        if (/^\d+\. /.test(line)) return <div key={i} className="pl-1">{line}</div>
-        if (!line.trim()) return null
-        return <p key={i}>{line}</p>
-      })}
+      <Markdown remarkPlugins={[remarkGfm]} components={proseComponents}>
+        {text}
+      </Markdown>
     </div>
   )
 }
