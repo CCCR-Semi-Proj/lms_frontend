@@ -24,7 +24,7 @@ export function tokenize(text: string) {
 
 function completedUnitIds(db: MockDb, userId: string, courseId: string) {
   const prog = db.progress[userId] ?? {}
-  return UNITS.filter((u) => u.courseId === courseId && (prog[u.id]?.length ?? 0) >= u.sections.length).map((u) => u.id)
+  return UNITS.filter((u) => u.courseId === courseId && u.sections.length > 0 && (prog[u.id]?.length ?? 0) >= u.sections.length).map((u) => u.id)
 }
 
 export function userCompletedUnits(db: MockDb, userId: string, courseId: string) {
@@ -41,6 +41,7 @@ function search(tokens: string[], unitIds: string[]): Hit[] {
   const hits: Hit[] = []
   for (const u of UNITS.filter((x) => unitIds.includes(x.id))) {
     u.sections.forEach((s, idx) => {
+      if (!s.source) return // 문서가 없는 섹션(일괄 등록)은 근거로 검색되지 않는다
       const hay = (s.title + ' ' + s.body).toLowerCase()
       const score = tokens.reduce((acc, t) => acc + (hay.includes(t) ? 1 : 0), 0)
       if (score > 0) hits.push({ unitId: u.id, sectionIdx: idx, score })
@@ -57,11 +58,9 @@ function toCitation(h: Hit, tokens: string[]): Citation {
   return {
     unitId: u.id,
     unitTitle: u.title,
-    sectionId: s.id,
-    sectionTitle: s.title,
-    docId: s.source.docId,
-    docVersion: s.source.docVersion,
-    title: s.source.title,
+    docId: s.source!.docId,
+    docVersion: s.source!.docVersion,
+    title: s.source!.title,
     excerpt: line.replace(/^- /, ''),
     score: Math.min(0.99, 0.55 + h.score * 0.12),
   }

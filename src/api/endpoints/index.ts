@@ -76,8 +76,12 @@ export const adminApi = {
   permissions: () => api.get<T.RolePermission[]>('/admin/permissions'),
 
   units: () => api.get<T.AdminUnit[]>('/admin/units'),
+  createUnit: (body: T.CreateUnitRequest) => api.post<T.AdminUnit>('/admin/units', body),
   updateUnit: (id: string, body: Partial<Pick<T.AdminUnit, 'title' | 'summary'>>) =>
     api.patch<T.AdminUnit>(`/admin/units/${id}`, body),
+  unitSections: (unitId: string) => api.get<T.AdminSection[]>(`/admin/units/${unitId}/sections`),
+  importSections: (unitId: string, body: T.ImportSectionsRequest) =>
+    api.post<T.ImportSectionsResult>(`/admin/units/${unitId}/sections:import`, body),
   contents: () => api.get<T.ContentDocument[]>('/admin/contents'),
   upload: (body: T.UploadContentRequest) => api.post<T.ContentDocument>('/admin/contents', body),
   reprocess: (docId: string) => api.post<T.ContentDocument>(`/admin/contents/${docId}/reprocess`),

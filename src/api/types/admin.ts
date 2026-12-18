@@ -53,6 +53,41 @@ export interface UploadContentRequest {
   unitId: string
 }
 
+/** POST /admin/units */
+export interface CreateUnitRequest {
+  courseId: string
+  title: string
+  summary?: string
+  sortOrder: number
+}
+
+/** 섹션 일괄 등록 항목. (unit_id, key)로 upsert한다 (ERD: SECTIONS.key) */
+export interface ImportSectionItem {
+  key: string
+  title: string
+  kind: 'lesson' | 'lab' | 'reference'
+  body: string
+}
+
+/** GET /admin/units/{id}/sections 항목 (ERD: SECTIONS) */
+export interface AdminSection {
+  id: string
+  key: string
+  sortOrder: number
+  title: string
+  kind: 'lesson' | 'lab' | 'reference'
+  body: string
+}
+
+export interface ImportSectionsRequest {
+  sections: ImportSectionItem[]
+}
+
+export interface ImportSectionsResult {
+  created: number
+  updated: number
+}
+
 export interface AdminUnit {
   id: string
   courseId: string

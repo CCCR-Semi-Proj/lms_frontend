@@ -56,8 +56,8 @@ function findSentence(answer: string, keywords: string[]) {
 
 function unitSource(unitId: string) {
   const unit = UNITS.find((u) => u.id === unitId)!
-  const sec = unit.sections[unit.sections.length - 1]
-  return `${sec.source.title} (${sec.source.docId} v${sec.source.docVersion}) · ${unit.title}`
+  const sec = [...unit.sections].reverse().find((s) => s.source)
+  return sec?.source ? `${sec.source.title} (${sec.source.docId} v${sec.source.docVersion}) · ${unit.title}` : unit.title
 }
 
 export function gradeStrict(e: BankEssay, answer: string): GradedItem[] {

@@ -124,11 +124,9 @@ function UnitView({ unitId }: { unitId: string }) {
             <Badge tone={KIND[sec.kind].tone}>{KIND[sec.kind].label}</Badge>
           </span>
         }
-        actions={<span className="font-mono text-[10px] text-slate-400">{sec.source.docId} v{sec.source.docVersion}</span>}
       >
         <Prose text={sec.body} />
-        <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
-          <span className="text-xs text-slate-400">출처: {sec.source.title}</span>
+        <div className="mt-6 flex items-center justify-end border-t border-slate-100 pt-4">
           <div className="flex gap-2">
             {active > 0 && (
               <Button variant="secondary" onClick={() => setActive(active - 1)}>

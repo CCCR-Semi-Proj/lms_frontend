@@ -1,6 +1,10 @@
 import type {
+  AdminSection,
   AdminUnit,
+  CreateUnitRequest,
   EvalDashboard,
+  ImportSectionsRequest,
+  ImportSectionsResult,
   RolePermission,
   RuleReviewItem,
   SystemStatus,
@@ -9,7 +13,7 @@ import type {
   UpdateUserRequest,
   UploadContentRequest,
 } from '@/api/types'
-import { UNITS } from '../db/content'
+import { COURSES, UNITS } from '../db/content'
 import { addAudit, courseIdsOf, now, toAdminUser, type MockDb } from '../db'
 import { buildBoard } from '../logic/vision'
 import { fail, route } from './util'
@@ -67,6 +71,58 @@ export const adminHandlers = [
       return { id: u.id, courseId: u.courseId, sortOrder: u.sortOrder, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length }
     }),
   ),
+
+  route('post', '/admin/units', [...ADMIN], async ({ db, user, body, requestId }) => {
+    const req = await body<CreateUnitRequest>()
+    if (!COURSES.some((c) => c.id === req.courseId)) fail(400, 'INVALID_COURSE', '과목을 선택하세요.')
+    if (!req.title?.trim()) fail(400, 'INVALID_UNIT', '단원 제목을 입력하세요.')
+    if (!Number.isInteger(req.sortOrder) || req.sortOrder < 1) fail(400, 'INVALID_UNIT', '표시 순서는 1 이상의 정수입니다.')
+    if (UNITS.some((u) => u.courseId === req.courseId && u.sortOrder === req.sortOrder)) fail(409, 'DUPLICATE_ORDER', '같은 표시 순서의 단원이 이미 있습니다.')
+    let n = UNITS.filter((u) => u.courseId === req.courseId).length + 1
+    while (UNITS.some((u) => u.id === `${req.courseId}-u${n}`)) n += 1
+    const unit = { id: `${req.courseId}-u${n}`, courseId: req.courseId, sortOrder: req.sortOrder, title: req.title.trim(), summary: req.summary?.trim() ?? '', sections: [] }
+    // 목: 모듈 메모리에만 추가한다(새로고침하면 사라진다). 운영에서는 UNITS 테이블에 저장한다
+    UNITS.push(unit)
+    UNITS.sort((a, b) => a.courseId.localeCompare(b.courseId) || a.sortOrder - b.sortOrder)
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.create', targetId: unit.id, request_id: requestId, after: { title: unit.title, courseId: unit.courseId, sortOrder: unit.sortOrder } })
+    return { id: unit.id, courseId: unit.courseId, sortOrder: unit.sortOrder, title: unit.title, summary: unit.summary, sectionCount: 0, docCount: 0 } satisfies AdminUnit
+  }),
+
+  route('get', '/admin/units/:id/sections', [...ADMIN], ({ params }) => {
+    const unit = UNITS.find((x) => x.id === params.id) ?? fail(404, 'NOT_FOUND', '단원이 없습니다.')
+    return unit.sections.map<AdminSection>((s, i) => ({ id: s.id, key: s.key ?? s.id, sortOrder: i + 1, title: s.title, kind: s.kind, body: s.body }))
+  }),
+
+  /* 섹션 일괄 등록: (unit_id, key)로 upsert. 추가·수정만 하고 삭제하지 않는다. 섹션은 문서와 무관하다(RAG 대상 아님) */
+  route('post', '/admin/units/:id/sections\\:import', [...ADMIN], async ({ db, user, params, body, requestId }) => {
+    const unit = UNITS.find((x) => x.id === params.id) ?? fail(404, 'NOT_FOUND', '단원이 없습니다.')
+    const req = await body<ImportSectionsRequest>()
+    if (!Array.isArray(req?.sections) || req.sections.length === 0) fail(400, 'INVALID_SECTION', '등록할 섹션이 없습니다.')
+    const KINDS = ['lesson', 'lab', 'reference']
+    const seen = new Set<string>()
+    req.sections.forEach((s, i) => {
+      if (!s?.key?.trim() || !s.title?.trim() || !s.body?.trim()) fail(400, 'INVALID_SECTION', `${i + 1}번째 섹션: key, title, body는 비어 있을 수 없습니다.`)
+      if (!KINDS.includes(s.kind)) fail(400, 'INVALID_SECTION', `${i + 1}번째 섹션: kind는 lesson, lab, reference 중 하나입니다.`)
+      if (s.body.length > 50_000) fail(400, 'INVALID_SECTION', `${i + 1}번째 섹션: 본문이 너무 깁니다(50,000자 이하).`)
+      if (seen.has(s.key)) fail(400, 'DUPLICATE_KEY', `key가 중복되었습니다: ${s.key}`)
+      seen.add(s.key)
+    })
+    let created = 0
+    let updated = 0
+    for (const item of req.sections) {
+      const key = item.key.trim()
+      const existing = unit.sections.find((s) => (s.key ?? s.id) === key)
+      if (existing) {
+        Object.assign(existing, { title: item.title, kind: item.kind, body: item.body })
+        updated += 1
+      } else {
+        unit.sections.push({ id: `${unit.id}-${key}`, key, title: item.title, kind: item.kind, body: item.body })
+        created += 1
+      }
+    }
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'section.import', targetId: unit.id, request_id: requestId, after: { created, updated } })
+    return { created, updated } satisfies ImportSectionsResult
+  }),
 
   route('patch', '/admin/units/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
     const u = UNITS.find((x) => x.id === params.id) ?? fail(404, 'NOT_FOUND', '단원이 없습니다.')
