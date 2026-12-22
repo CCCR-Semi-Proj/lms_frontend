@@ -43,6 +43,7 @@ function tickContents(db: MockDb) {
 
 export const adminHandlers = [
   /* ---------- 사용자·권한 ---------- */
+  route('get', '/admin/courses', [...ADMIN], () => COURSES),
   route('get', '/admin/users', [...ADMIN], ({ db }) => db.users.map((u) => toAdminUser(db, u))),
 
   route('post', '/admin/users', [...ADMIN], async ({ db, user, body, requestId }) => {

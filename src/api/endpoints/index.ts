@@ -71,6 +71,7 @@ export const hitlApi = {
 }
 
 export const adminApi = {
+  courses: () => api.get<T.Course[]>('/admin/courses'),
   users: () => api.get<T.AdminUser[]>('/admin/users'),
   createUser: (body: T.CreateUserRequest) => api.post<T.AdminUser>('/admin/users', body),
   updateUser: (id: string, body: T.UpdateUserRequest) => api.patch<T.AdminUser>(`/admin/users/${id}`, body),
