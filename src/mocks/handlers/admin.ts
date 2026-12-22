@@ -16,6 +16,7 @@ import type {
 } from '@/api/types'
 import { COURSES, UNITS } from '../db/content'
 import { addAudit, courseIdsOf, now, toAdminUser, type MockDb, type MockTrace } from '../db'
+import { expireOverdueExams } from '../logic/examExpiry'
 import { buildBoard } from '../logic/vision'
 import { fail, route } from './util'
 
@@ -337,5 +338,8 @@ export const adminHandlers = [
   ),
 
   /* ---------- 비전 관제 ---------- */
-  route('get', '/admin/vision/board', [...ADMIN], ({ db }) => buildBoard(db), { latency: [60, 140] }),
+  route('get', '/admin/vision/board', [...ADMIN], ({ db }) => {
+    expireOverdueExams(db)
+    return buildBoard(db)
+  }, { latency: [60, 140] }),
 ]

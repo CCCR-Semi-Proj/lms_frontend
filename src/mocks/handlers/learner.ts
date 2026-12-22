@@ -22,6 +22,7 @@ import { COURSES, EXAM_RULES, UNITS, toSections } from '../db/content'
 import { EXAM_SIZE, QUESTION_BANK, findQuestion, type BankEssay, type BankMcq } from '../db/questionBank'
 import { addAudit, courseIdsOf, nextId, now, type ExamSessionRow, type MockDb, type UnitQuizSessionRow, type UserRow } from '../db'
 import { essayToQuestion, gradeStrict, mcqToQuestion, reviewLenient } from '../logic/grading'
+import { expireOverdueExams } from '../logic/examExpiry'
 import { releaseExamAnswers } from '../logic/jobs'
 import { pickQuestions, toSession, toSummary } from '../logic/questionBank'
 import { runTutor, userCompletedUnits } from '../logic/tutor'
@@ -164,6 +165,7 @@ export const learnerHandlers = [
     async (ctx) => {
       const req = await ctx.body<TutorAskRequest>()
       assertEnrolled(ctx.user, req.courseId)
+      expireOverdueExams(ctx.db, ctx.user.id)
       if (req.mode === 'exam') {
         const s = ctx.db.examSessions.find((x) => x.examSessionId === req.examSessionId && x.userId === ctx.user.id && x.status === 'in_progress')
         if (!s) fail(409, 'EXAM_NOT_ACTIVE', '진행 중인 시험이 아닙니다.')
@@ -354,6 +356,7 @@ export const learnerHandlers = [
     const { courseId, camera } = await body<StartExamRequest>()
     assertEnrolled(user, courseId)
     if (!camera?.ready) fail(412, 'CAMERA_REQUIRED', '카메라를 켜야 시험을 시작할 수 있습니다. 카메라를 연결하고 권한을 허용해 주세요.')
+    expireOverdueExams(db, user.id)
     // 학습자당 진행 중인 시험은 하나 (부분 유일 인덱스)
     const existing = db.examSessions.find((s) => s.userId === user.id && s.status === 'in_progress')
     if (existing) return toExamSession(existing)
@@ -382,12 +385,15 @@ export const learnerHandlers = [
   }),
 
   route('get', '/exams/sessions/current', ['learner'], ({ db, user }) => {
+    expireOverdueExams(db, user.id)
     const s = db.examSessions.find((x) => x.userId === user.id && x.status === 'in_progress')
     return s ? toExamSession(s) : null
   }),
 
   route('post', '/exams/sessions/:id/submit', ['learner'], async ({ db, user, params, body }) => {
     const s = db.examSessions.find((x) => x.examSessionId === params.id && x.userId === user.id) ?? fail(404, 'NOT_FOUND', '시험 세션이 없습니다.')
+    expireOverdueExams(db, user.id)
+    if (s.status === 'expired') fail(409, 'EXAM_EXPIRED', '시험 시간이 끝나 답안을 제출할 수 없습니다.')
     if (s.status !== 'in_progress') fail(409, 'ALREADY_SUBMITTED', '이미 제출한 시험입니다.')
     const { answers = {} } = await body<SubmitExamRequest>()
     for (const [eqId, chosen] of Object.entries(answers)) {
@@ -410,6 +416,7 @@ export const learnerHandlers = [
 
   route('get', '/exams/sessions/:id/result', ['learner'], ({ db, user, params }) => {
     const s = db.examSessions.find((x) => x.examSessionId === params.id && x.userId === user.id) ?? fail(404, 'NOT_FOUND', '시험 세션이 없습니다.')
+    expireOverdueExams(db, user.id)
     if (s.status === 'in_progress') fail(409, 'EXAM_IN_PROGRESS', '시험이 끝난 뒤 확인할 수 있습니다.')
     return examResult(db, s)
   }),
@@ -417,6 +424,7 @@ export const learnerHandlers = [
   /* ---------- 자리 확인 상태 (VISION_SESSIONS, 영상 없이 상태만) ---------- */
   route('post', '/vision/events', ['learner'], async ({ db, user, body }) => {
     const msg = await body<VisionMessage>()
+    expireOverdueExams(db, user.id)
     const v = db.visionSessions.find((x) => x.exam_session_id === msg.exam_session_id && x.userId === user.id)
     if (!v || v.closed) fail(409, 'SESSION_CLOSED', '진행 중인 응시 세션이 아닙니다.')
     const t = now()
@@ -466,5 +474,5 @@ function examResult(db: MockDb, s: ExamSessionRow): ExamResult {
   const releasedAnswers = db.blockReports
     .filter((r) => r.context.examSessionId === s.examSessionId && r.status === 'false_positive' && r.releasedAt && r.regenerated)
     .map((r) => ({ reportId: r.id, question: r.question, answer: r.regenerated!.answer }))
-  return { examSessionId: s.examSessionId, score: items.filter((i) => i.chosenChoice === i.correctChoice).length, total: items.length, items, releasedAnswers }
+  return { examSessionId: s.examSessionId, status: s.status === 'expired' ? 'expired' : 'submitted', score: items.filter((i) => i.chosenChoice === i.correctChoice).length, total: items.length, items, releasedAnswers }
 }

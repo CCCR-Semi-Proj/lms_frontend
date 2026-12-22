@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Camera, CameraOff, CheckCircle2, ChevronDown, ChevronRight, Clock, Lock, ShieldCheck, Video } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ApiError } from '@/api/client'
 import { examApi } from '@/api/endpoints'
 import type { ClientSeatState, ExamResult, ExamSession, VisionMessage } from '@/api/types'
 import { Badge, Button, Card, cn, ErrorBox, PageHeader, ProgressBar, Spinner } from '@/components/ui'
@@ -11,22 +12,22 @@ import { EdgeSeatRuntime, type SeatSnapshot } from './vision/runtime'
 
 export function ExamPage() {
   const current = useQuery({ queryKey: ['exam-current'], queryFn: examApi.current })
-  const [result, setResult] = useState<ExamResult | null>(null)
+  const [result, setResult] = useState<{ result: ExamResult; timedOut: boolean } | null>(null)
   // 카메라·모델·보정 상태는 시작 전 화면 → 응시 화면으로 그대로 넘긴다. 이 화면을 떠나면 모두 정리한다.
   const [runtime] = useState(() => new EdgeSeatRuntime())
   const [virtualCam, setVirtualCam] = useState(false)
   useEffect(() => () => runtime.stop(), [runtime])
   if (current.isLoading) return <Spinner />
-  if (result) return <ExamResultView result={result} onBack={() => setResult(null)} />
+  if (result) return <ExamResultView result={result.result} timedOut={result.timedOut} onBack={() => setResult(null)} />
   if (current.data)
     return (
       <ExamRunning
         session={current.data}
         runtime={virtualCam ? null : runtime}
-        onSubmitted={(r) => {
+        onSubmitted={(r, timedOut) => {
           runtime.stop()
           setVirtualCam(false)
-          setResult(r)
+          setResult({ result: r, timedOut })
         }}
       />
     )
@@ -233,15 +234,19 @@ function ExamLobby({ runtime, virtualCam, setVirtualCam }: { runtime: EdgeSeatRu
 
 /* ---------------- 응시 중 ---------------- */
 
-function Countdown({ endsAt }: { endsAt: string }) {
+/** 시험 종료까지 남은 초. 1초마다 다시 계산하고 0 아래로 내려가지 않는다 */
+function useRemainingSeconds(endsAt: string) {
   const [, tick] = useState(0)
   useEffect(() => {
     const t = setInterval(() => tick((x) => x + 1), 1000)
     return () => clearInterval(t)
   }, [])
-  const s = Math.max(0, Math.round((new Date(endsAt).getTime() - Date.now()) / 1000))
+  return Math.max(0, Math.ceil((new Date(endsAt).getTime() - Date.now()) / 1000))
+}
+
+function Countdown({ seconds: s }: { seconds: number }) {
   return (
-    <span className="flex items-center gap-1 font-mono text-sm">
+    <span className={cn('flex items-center gap-1 font-mono text-sm', s <= 60 && 'text-red-300')}>
       <Clock className="size-4" /> {String(Math.floor(s / 60)).padStart(2, '0')}:{String(s % 60).padStart(2, '0')}
     </span>
   )
@@ -345,7 +350,10 @@ const nullSnapshot = () => null
 
 const SEAT_LABEL: Record<ClientSeatState, string> = { present: '착석(이석 미확정)', absent: '이석', camera_error: '카메라 오류' }
 
-function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; runtime: EdgeSeatRuntime | null; onSubmitted: (r: ExamResult) => void }) {
+/** 서버가 이미 끝낸 시험이면 제출 대신 결과를 받아 온다 (시간 초과로 서버가 닫았거나 다른 탭에서 제출한 경우) */
+const ENDED_CODES = new Set(['EXAM_EXPIRED', 'ALREADY_SUBMITTED'])
+
+function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; runtime: EdgeSeatRuntime | null; onSubmitted: (r: ExamResult, timedOut: boolean) => void }) {
   const [answers, setAnswers] = useState<Record<string, number>>({})
   const [idx, setIdx] = useState(0)
   const qc = useQueryClient()
@@ -358,15 +366,32 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
   const shownRef = useRef(false)
   if (!lock) shownRef.current = true
   const q = session.questions[idx]
+  const remaining = useRemainingSeconds(session.endsAt)
+  const timeUp = remaining === 0
 
   const submit = useMutation({
-    mutationFn: () => examApi.submit(session.examSessionId, { answers }),
+    mutationFn: async () => {
+      try {
+        return await examApi.submit(session.examSessionId, { answers })
+      } catch (e) {
+        if (e instanceof ApiError && ENDED_CODES.has(e.code)) return examApi.result(session.examSessionId)
+        throw e
+      }
+    },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['exam-current'] })
       qc.invalidateQueries({ queryKey: ['block-reports'] })
-      onSubmitted(r)
+      onSubmitted(r, timeUp)
     },
   })
+
+  // 시간이 끝나면 그때까지 고른 답안으로 한 번 자동 제출한다. 자리 확인 제한 중이어도 시험은 끝낸다
+  const autoSubmittedRef = useRef(false)
+  useEffect(() => {
+    if (!timeUp || autoSubmittedRef.current || submit.isPending) return
+    autoSubmittedRef.current = true
+    submit.mutate()
+  }, [timeUp, submit])
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -376,10 +401,12 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
             <div className="text-xs text-slate-400">시험 모드</div>
             <div className="font-semibold">{session.title}</div>
           </div>
-          <Countdown endsAt={session.endsAt} />
+          <Countdown seconds={remaining} />
         </div>
 
-        {lock ? (
+        {timeUp ? (
+          <TimeUpCard pending={submit.isPending} error={submit.error} onRetry={() => submit.mutate()} answered={Object.keys(answers).length} total={session.questions.length} />
+        ) : lock ? (
           <ExamLockCard lock={lock} keepNote={shownRef.current} />
         ) : (
         <Card title={`문항 ${idx + 1} / ${session.questions.length}`}>
@@ -528,10 +555,43 @@ function DemoSeatCard({ demo, log }: { demo: NonNullable<ReturnType<typeof useSe
 
 /* ---------------- 결과 ---------------- */
 
-function ExamResultView({ result, onBack }: { result: ExamResult; onBack: () => void }) {
+function TimeUpCard({ pending, error, onRetry, answered, total }: { pending: boolean; error: Error | null; onRetry: () => void; answered: number; total: number }) {
+  return (
+    <Card title="시험 시간이 종료되었습니다">
+      <div role="alert" className="space-y-3 text-sm">
+        <p className="flex items-center gap-2 font-medium text-slate-800">
+          <Clock className="size-4 text-red-500" /> 시험 시간 20분이 모두 지나 시험을 종료합니다.
+        </p>
+        <p className="text-slate-600">
+          지금까지 고른 답안 {answered}개(전체 {total}문항)를 자동으로 제출{pending ? '하고 있습니다…' : error ? '하지 못했습니다.' : '했습니다.'} 더 이상 답안을 바꿀 수 없습니다.
+        </p>
+        {error && (
+          <>
+            <ErrorBox error={error} />
+            <Button onClick={onRetry} loading={pending}>다시 제출</Button>
+          </>
+        )}
+        {pending && <Spinner />}
+      </div>
+    </Card>
+  )
+}
+
+function ExamResultView({ result, timedOut, onBack }: { result: ExamResult; timedOut: boolean; onBack: () => void }) {
+  const notice =
+    result.status === 'expired'
+      ? '시험 시간이 끝날 때까지 답안이 제출되지 않아 시험이 종료되었습니다. 제출된 답안이 없어 모든 문항이 미응답으로 처리됩니다.'
+      : timedOut
+        ? '시험 시간이 끝나 그때까지 고른 답안으로 자동 제출했습니다.'
+        : null
   return (
     <>
       <PageHeader title="모의시험 결과" desc={`응시 세션 ${result.examSessionId}`} actions={<Button variant="secondary" onClick={onBack}>모의시험 홈</Button>} />
+      {notice && (
+        <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <Clock className="size-4" /> {notice}
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card title={`점수 ${result.score} / ${result.total}`}>
           <div className="space-y-2">
