@@ -36,6 +36,8 @@ export interface SubmitExamRequest {
 
 export interface ExamResult {
   examSessionId: string
+  /** submitted: 학습자가 제출(시간 종료 시 자동 제출 포함) · expired: 제출 없이 시간이 끝나 서버가 닫음 */
+  status: 'submitted' | 'expired'
   score: number
   total: number
   items: {
