@@ -1,135 +1,227 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Camera, CameraOff, CheckCircle2, Clock, ShieldCheck, Video } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Camera, CameraOff, CheckCircle2, ChevronDown, ChevronRight, Clock, Lock, ShieldCheck, Video } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { examApi } from '@/api/endpoints'
-import type { ClientSeatState, ExamResult, ExamSession } from '@/api/types'
-import { Badge, Button, Card, cn, ErrorBox, Ids, PageHeader, Spinner } from '@/components/ui'
+import type { ClientSeatState, ExamResult, ExamSession, VisionMessage } from '@/api/types'
+import { Badge, Button, Card, cn, ErrorBox, PageHeader, ProgressBar, Spinner } from '@/components/ui'
 import { TutorPanel } from './TutorPanel'
 import { useCourseId } from './useCourseId'
-import { useSeatReporter } from './useSeatReporter'
-
-type CamStatus = 'idle' | 'ready' | 'denied' | 'virtual'
+import { useSeatReporter, VISION_DEMO_ALLOWED } from './useSeatReporter'
+import { EdgeSeatRuntime, type SeatSnapshot } from './vision/runtime'
 
 export function ExamPage() {
   const current = useQuery({ queryKey: ['exam-current'], queryFn: examApi.current })
   const [result, setResult] = useState<ExamResult | null>(null)
+  // 카메라·모델·보정 상태는 시작 전 화면 → 응시 화면으로 그대로 넘긴다. 이 화면을 떠나면 모두 정리한다.
+  const [runtime] = useState(() => new EdgeSeatRuntime())
+  const [virtualCam, setVirtualCam] = useState(false)
+  useEffect(() => () => runtime.stop(), [runtime])
   if (current.isLoading) return <Spinner />
   if (result) return <ExamResultView result={result} onBack={() => setResult(null)} />
-  if (current.data) return <ExamRunning session={current.data} onSubmitted={setResult} />
-  return <ExamLobby />
+  if (current.data)
+    return (
+      <ExamRunning
+        session={current.data}
+        runtime={virtualCam ? null : runtime}
+        onSubmitted={(r) => {
+          runtime.stop()
+          setVirtualCam(false)
+          setResult(r)
+        }}
+      />
+    )
+  return <ExamLobby runtime={runtime} virtualCam={virtualCam} setVirtualCam={setVirtualCam} />
 }
 
 /* ---------------- 시작 전: 카메라 안내·확인 ---------------- */
 
-function useCamera() {
-  const [status, setStatus] = useState<CamStatus>('idle')
-  const [stream, setStream] = useState<MediaStream | null>(null)
-  const [error, setError] = useState<string>()
-  const request = async () => {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } })
-      setStream(s)
-      setStatus('ready')
-      setError(undefined)
-    } catch (e) {
-      setStatus('denied')
-      setError((e as Error).name === 'NotAllowedError' ? '카메라 권한이 거부되었습니다.' : `카메라를 열 수 없습니다 (${(e as Error).name}).`)
-    }
-  }
-  const stop = () => {
-    stream?.getTracks().forEach((t) => t.stop())
-    setStream(null)
-    setStatus('idle')
-  }
-  useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream])
-  return { status, setStatus, stream, error, request, stop }
+/** 수강생에게는 카메라 연결 상태만 보여 준다 (자리 판정 결과·내부 상태는 관리자 관제 화면에서만) */
+function cameraStatus(s: SeatSnapshot): { label: string; tone: 'green' | 'violet' | 'gray' | 'red' } {
+  if (s.phase === 'camera_error') return { label: '연결 끊김', tone: 'red' }
+  if (s.phase === 'model_error') return { label: '오류', tone: 'red' }
+  if (s.phase === 'idle') return { label: '꺼짐', tone: 'gray' }
+  if (!s.stream || s.phase === 'camera') return { label: '연결 중', tone: 'violet' }
+  return { label: '연결됨', tone: 'green' }
 }
 
-function CameraPreview({ stream, className }: { stream: MediaStream | null; className?: string }) {
+function CameraPreview({ stream, className, label = '카메라 꺼짐' }: { stream: MediaStream | null; className?: string; label?: string }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream
   }, [stream])
   return stream ? (
-    <video ref={ref} autoPlay muted playsInline className={cn('rounded-lg bg-black object-cover', className)} />
+    <video ref={ref} autoPlay muted playsInline className={cn('-scale-x-100 rounded-lg bg-black object-cover', className)} />
   ) : (
     <div className={cn('grid place-items-center rounded-lg bg-slate-800 text-xs text-slate-400', className)}>
       <span className="flex flex-col items-center gap-1">
-        <Video className="size-5" /> 가상 카메라 (프로토타입)
+        <Video className="size-5" /> {label}
       </span>
     </div>
   )
 }
 
-function ExamLobby() {
+const STEPS: { label: string; done: (s: SeatSnapshot) => boolean }[] = [
+  { label: '카메라 연결', done: (s) => !!s.stream && s.phase !== 'camera' },
+  { label: '자리 확인 기능 준비', done: (s) => ['first_inference', 'calibrating', 'calibration_failed', 'running'].includes(s.phase) },
+  { label: '카메라 영상 확인', done: (s) => ['calibrating', 'calibration_failed', 'running'].includes(s.phase) },
+  { label: '좌석 위치 확인 (바르게 앉기)', done: (s) => s.phase === 'running' && !s.needsRecalibration },
+]
+
+/** examLocked: 시험 화면 제한 카드가 같은 버튼을 보여 주므로 여기서는 보정 실패 버튼을 숨긴다 */
+function PrepareStatus({ s, runtime, examLocked = false }: { s: SeatSnapshot; runtime: EdgeSeatRuntime; examLocked?: boolean }) {
+  const cal = s.calibration
+  return (
+    <div className="space-y-2 text-sm">
+      <ol className="space-y-1">
+        {STEPS.map((x, i) => (
+          <li key={x.label} className="flex items-center gap-2">
+            {x.done(s) ? <CheckCircle2 className="size-4 text-emerald-600" /> : <span className="grid size-4 place-items-center rounded-full border border-slate-300 text-[10px] text-slate-400">{i + 1}</span>}
+            <span className={x.done(s) ? 'text-slate-700' : 'text-slate-500'}>{x.label}</span>
+          </li>
+        ))}
+      </ol>
+      {s.phase === 'camera' && <p className="text-xs text-slate-500">브라우저의 카메라 권한 요청을 허용해 주세요.</p>}
+      {s.phase === 'model' && <p className="text-xs text-slate-500">자리 확인 기능을 준비하고 있습니다. 처음 한 번은 시간이 조금 걸릴 수 있습니다.</p>}
+      {s.phase === 'calibrating' && cal && (
+        <div className="rounded-lg bg-brand-50 p-2 text-xs text-brand-700">
+          화면 가운데에서 평소처럼 <b>바르게 앉아</b> 주세요.{' '}
+          {cal.state === 'waiting' ? `${Math.ceil(cal.waitLeftMs / 1000)}초 뒤 확인을 시작합니다.` : `확인 중 ${cal.collected} / ${cal.target}`}
+          {cal.state === 'collecting' && <ProgressBar value={cal.target ? cal.collected / cal.target : 0} />}
+        </div>
+      )}
+      {s.phase === 'calibration_failed' && (
+        <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+          좌석 위치를 확인하지 못했습니다. 카메라에 상반신이 보이게 앉고, 화면에 다른 사람이 없는지 확인한 뒤 다시 시도하세요.
+          {!examLocked && <div className="mt-1"><Button size="sm" variant="secondary" onClick={() => runtime.recalibrate()}>다시 확인</Button></div>}
+        </div>
+      )}
+      {s.needsRecalibration && s.phase === 'running' && (
+        <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+          카메라 환경이 바뀌어 좌석 위치를 다시 확인해야 합니다. <Button size="sm" variant="secondary" onClick={() => runtime.recalibrate()}>다시 확인</Button>
+        </div>
+      )}
+      {s.cameraError && <p className="text-xs text-rose-600">{s.cameraError}</p>}
+      {s.modelError && <p className="text-xs text-rose-600">자리 확인 기능을 준비하지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.</p>}
+      {s.inferenceError && <p className="text-xs text-rose-600">자리 확인 중 오류가 발생해 계속 다시 시도하고 있습니다. 자리 비움으로 처리하지 않습니다.</p>}
+    </div>
+  )
+}
+
+/** 상세 개인정보 처리 안내: 기본 접힘, 프론트엔드에서만 펼침 (서버 전송 항목은 실제 전송 내용과 같게 유지) */
+function PrivacyDetails() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="rounded-lg border border-slate-200">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="privacy-details"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50"
+      >
+        {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+        자세한 개인정보 처리 안내
+      </button>
+      {open && (
+        <div id="privacy-details" className="space-y-2 border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
+          <div>
+            <div className="font-semibold text-slate-700">확인하는 내용</div>
+            <p>좌석에 사람이 있는지만 확인합니다. 본인 인증, 얼굴 인식, 자세·집중도 평가에는 쓰지 않습니다. 사진이나 화면 속 사람과 실제 사람은 구분하지 못합니다.</p>
+          </div>
+          <div>
+            <div className="font-semibold text-slate-700">서버로 보내는 정보</div>
+            <p>응시 세션 ID, 자리 상태(착석·자리 비움·카메라 오류), 상태가 시작된 시각, 자리 확인 기능 버전, 처리 속도, 마지막 확인 시각, 전송 시각, 착석 확인 점수만 보냅니다. 상태가 바뀔 때와 시험 중 일정한 간격으로 보냅니다. 영상, 사진, 얼굴 정보는 보내지 않습니다.</p>
+          </div>
+          <div>
+            <div className="font-semibold text-slate-700">이용 범위</div>
+            <p>관리자만 시험 관제 화면에서 자리 상태를 봅니다. 카메라 오류나 일시적으로 확인하지 못한 경우는 자리 비움으로 보지 않으며, 자동 감점이나 실격에는 쓰지 않습니다.</p>
+          </div>
+          <div>
+            <div className="font-semibold text-slate-700">카메라 권한</div>
+            <p>카메라는 시험 화면에서만 켜지고 제출하거나 화면을 나가면 꺼집니다. 시험 중 카메라를 끄면 카메라 오류로 표시됩니다.</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ExamLobby({ runtime, virtualCam, setVirtualCam }: { runtime: EdgeSeatRuntime; virtualCam: boolean; setVirtualCam: (v: boolean) => void }) {
   const courseId = useCourseId()
-  const cam = useCamera()
+  const s = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
+  const [agreed, setAgreed] = useState(false)
   const qc = useQueryClient()
+  const ready = virtualCam || (s.phase === 'running' && !s.needsRecalibration)
+  const busy = ['camera', 'model', 'first_inference', 'calibrating'].includes(s.phase)
   const start = useMutation({
     mutationFn: () =>
       examApi.start({
         courseId,
-        camera: { ready: cam.status === 'ready' || cam.status === 'virtual', error: cam.status === 'denied' ? cam.error : undefined },
+        // 카메라 권한·프레임 수신·모델 로딩·최초 추론·초기 보정이 모두 끝났을 때만 ready (시연용 가상 카메라 제외)
+        camera: { ready, error: ready ? undefined : (s.cameraError ?? s.modelError ?? undefined) },
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['exam-current'] }),
   })
-  const ready = cam.status === 'ready' || cam.status === 'virtual'
 
   return (
     <>
-      <PageHeader title="모의시험" desc="카메라를 켜야 응시할 수 있습니다." />
+      <PageHeader title="모의시험" desc="시험 환경 확인이 끝나야 응시할 수 있습니다." />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title={<span className="flex items-center gap-1.5"><ShieldCheck className="size-4" /> 시작 전 안내</span>}>
+        <Card title={<span className="flex items-center gap-1.5"><ShieldCheck className="size-4" /> 카메라 사용 및 개인정보 처리 안내</span>}>
           <div className="space-y-3 text-sm text-slate-700">
-            <div>
-              <div className="font-semibold">무엇을 확인하나요?</div>
-              <p className="text-slate-600">내 PC에서 사람 검출 모델(YOLO)이 지정한 좌석 영역에 사람이 있는지만 확인합니다. 본인 인증이나 집중도 평가에는 쓰지 않습니다.</p>
-            </div>
-            <div>
-              <div className="font-semibold">서버로 무엇을 보내나요?</div>
-              <p className="text-slate-600">
-                영상은 내 PC에서만 처리하고 저장·전송하지 않습니다. 서버로는 <b>응시 세션 ID, 상태(있음·없음·카메라 오류), 모델 버전, FPS, 마지막 추론 시각, 전송 시각</b>만 보냅니다. 상태가 바뀔 때 즉시, 그리고 10초마다 한 번 보냅니다.
-              </p>
-            </div>
-            <div>
-              <div className="font-semibold">자리 비움은 어떻게 쓰이나요?</div>
-              <p className="text-slate-600">10초 이상 자리를 비우면 관리자 관제 화면에 표시됩니다. 자동 감점에는 쓰지 않습니다.</p>
-            </div>
+            <ul className="list-disc space-y-1 pl-5 text-slate-600">
+              <li>시험 중 좌석에 응시자가 있는지 확인하기 위해 카메라를 사용합니다.</li>
+              <li>카메라 영상과 사진은 내 PC에서만 처리하며, 저장하거나 서버로 보내지 않습니다.</li>
+              <li>자리 확인 결과는 자동 감점이나 실격에 사용하지 않습니다.</li>
+            </ul>
+            <PrivacyDetails />
+            <label className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+              <input type="checkbox" className="mt-0.5" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              위 안내를 확인했으며, 시험 중 카메라 사용에 동의합니다.
+            </label>
             <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
               시험 중 AI 튜터는 용어·개념 설명만 허용합니다. 정답이나 문항이 직접 묻는 용어의 정의는 답하지 않으며, 잘못 차단되었다면 신고할 수 있습니다.
             </div>
           </div>
         </Card>
 
-        <Card title={<span className="flex items-center gap-1.5"><Camera className="size-4" /> 카메라 확인</span>}>
-          <div className="flex gap-4">
-            {cam.status === 'ready' || cam.status === 'virtual' ? (
-              <CameraPreview stream={cam.stream} className="h-40 w-56" />
+        <Card title={<span className="flex items-center gap-1.5"><Camera className="size-4" /> 시험 환경 확인</span>}>
+          <div className="flex flex-col gap-4 sm:flex-row lg:flex-col xl:flex-row">
+            {virtualCam ? (
+              <CameraPreview stream={null} className="h-40 w-56 shrink-0" label="가상 카메라 (시연용)" />
+            ) : s.stream ? (
+              <CameraPreview stream={s.stream} className="h-40 w-56 shrink-0" />
             ) : (
-              <div className="grid h-40 w-56 place-items-center rounded-lg bg-slate-100 text-slate-400">
+              <div className="grid h-40 w-56 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400">
                 <CameraOff className="size-6" />
               </div>
             )}
-            <div className="flex-1 space-y-2 text-sm">
-              <div>
-                상태:{' '}
-                {cam.status === 'ready' ? <Badge tone="green">카메라 켜짐</Badge>
-                  : cam.status === 'virtual' ? <Badge tone="violet">가상 카메라</Badge>
-                  : cam.status === 'denied' ? <Badge tone="red">카메라 오류</Badge>
-                  : <Badge>꺼짐</Badge>}
-              </div>
-              {cam.error && <p className="text-xs text-rose-600">{cam.error} 브라우저 설정에서 카메라 권한을 허용한 뒤 다시 시도하세요.</p>}
+            <div className="min-w-0 flex-1 space-y-2 text-sm">
+              {virtualCam ? (
+                <p className="text-xs text-violet-700">시연용 가상 카메라입니다. 실제 판정이 아니며 운영 환경에서는 쓸 수 없습니다.</p>
+              ) : (
+                <PrepareStatus s={s} runtime={runtime} />
+              )}
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" onClick={cam.request}>카메라 켜기</Button>
-                <Button size="sm" variant="ghost" onClick={() => cam.setStatus('virtual')}>가상 카메라 사용</Button>
-                {cam.status !== 'idle' && <Button size="sm" variant="ghost" onClick={cam.stop}>끄기</Button>}
+                {!virtualCam && (s.phase === 'idle' || s.phase === 'camera_error' || s.phase === 'model_error') && (
+                  <Button size="sm" variant="secondary" disabled={!agreed} onClick={() => void runtime.prepare()}>
+                    {s.phase === 'idle' ? '카메라 켜고 준비 시작' : '다시 시도'}
+                  </Button>
+                )}
+                {!virtualCam && s.phase === 'running' && <Button size="sm" variant="ghost" onClick={() => runtime.recalibrate()}>다시 확인</Button>}
+                {!virtualCam && s.phase !== 'idle' && <Button size="sm" variant="ghost" onClick={() => runtime.stop()}>끄기</Button>}
+                {VISION_DEMO_ALLOWED && (
+                  <Button size="sm" variant="ghost" onClick={() => { runtime.stop(); setVirtualCam(!virtualCam) }}>
+                    {virtualCam ? '실제 카메라 사용' : '가상 카메라 (시연용)'}
+                  </Button>
+                )}
               </div>
-              <p className="text-[11px] text-slate-400">카메라가 없는 환경에서는 "가상 카메라"로 흐름만 확인할 수 있습니다. 카메라를 끈 채 시작을 누르면 서버가 거부하는 것도 확인할 수 있습니다.</p>
+              {!agreed && !virtualCam && <p className="text-[11px] text-slate-400">안내에 동의하면 카메라를 켤 수 있습니다.</p>}
             </div>
           </div>
           <div className="mt-4 border-t border-slate-100 pt-4">
-            <Button className="w-full" loading={start.isPending} onClick={() => start.mutate()} variant={ready ? 'primary' : 'secondary'}>
-              시험 시작 {ready ? '' : '(카메라 꺼짐)'}
+            <Button className="w-full" loading={start.isPending} disabled={busy} onClick={() => start.mutate()} variant={ready ? 'primary' : 'secondary'}>
+              시험 시작 {ready ? '' : '(준비 안 됨)'}
             </Button>
             <ErrorBox error={start.error} className="mt-2" />
           </div>
@@ -155,13 +247,116 @@ function Countdown({ endsAt }: { endsAt: string }) {
   )
 }
 
-const SEAT_LABEL: Record<ClientSeatState, string> = { present: '사람 검출됨', absent: '사람 없음', camera_error: '카메라 오류' }
+/**
+ * 카메라·자리 확인 장애 중 시험 화면 제한 (프론트엔드 화면 제어, 서버의 답안 API 차단이 아님).
+ * 카메라 재연결과 첫 정상 추론(필요하면 재보정)까지 끝나 판정 중(running)이 되어야 풀린다.
+ * 이석·판정 보류는 카메라 장애가 아니므로 제한하지 않는다. 시험 시간은 멈추지 않는다.
+ */
+interface ExamLock {
+  title: string
+  detail: string
+  /** '…을 기다리는 동안에도 시험 시간은 계속 감소합니다.'의 앞부분 */
+  waiting: string
+  /** 원인별 진행 상태·안내 (재연결 시도 중, 자동 재연결 예정, 권한 차단 안내, 마지막 실패 이유) */
+  status?: string[]
+  action?: { label: string; run: () => void; busy?: boolean }
+}
 
-function ExamRunning({ session, onSubmitted }: { session: ExamSession; onSubmitted: (r: ExamResult) => void }) {
+const RECONNECT_MAX_TRIES = 20
+const clock = (ms: number) => { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':') }
+
+/** 카메라 오류 중 재연결 진행 상태와 권한 안내 */
+function cameraStatusLines(s: SeatSnapshot): string[] {
+  const lines: string[] = []
+  if (s.cameraPermission === 'denied') {
+    lines.push("브라우저에서 이 사이트의 카메라 권한이 차단되어 있습니다. 주소창 왼쪽의 사이트 정보(카메라) 아이콘을 눌러 카메라를 '허용'으로 바꿔 주세요. 허용하면 자동으로 다시 연결하며, 연결되지 않으면 아래 버튼을 눌러 주세요.")
+  }
+  if (s.reconnecting) lines.push('카메라에 다시 연결하고 있습니다…')
+  else if (s.nextReconnectAt != null) lines.push(`자동으로 다시 연결하고 있습니다 (${s.reconnectTries + 1} / ${RECONNECT_MAX_TRIES}회).`)
+  else if (s.cameraPermission !== 'denied' && s.reconnectTries >= RECONNECT_MAX_TRIES)
+    lines.push('자동 재연결을 멈췄습니다. 카메라 연결을 확인한 뒤 아래 버튼을 눌러 주세요.')
+  if (!s.reconnecting && s.lastReconnectAt != null && s.cameraError) lines.push(`마지막 연결 시도 ${clock(s.lastReconnectAt)}: ${s.cameraError}`)
+  else if (!s.reconnecting && s.cameraError && s.cameraError !== '카메라 연결이 끊겼습니다.') lines.push(s.cameraError)
+  return lines
+}
+
+function examLockOf(s: SeatSnapshot | null, runtime: EdgeSeatRuntime | null, demo: ReturnType<typeof useSeatReporter>['demo']): ExamLock | null {
+  if (!runtime) {
+    if (demo?.seat !== 'camera_error') return null
+    return { title: '카메라 연결이 끊겼습니다.', detail: '시험을 계속하려면 카메라를 다시 연결해 주세요.', waiting: '카메라 연결을', action: { label: '카메라 다시 연결', run: () => demo.setSeat('present') } }
+  }
+  if (!s) return null
+  if (s.phase === 'running') {
+    // 카메라 재연결 직후에는 보정이 유지되어 바로 running이 되지만, 첫 정상 추론이 끝나기 전에는 풀지 않는다
+    if (!s.cameraVerified)
+      return { title: '카메라 영상을 확인하고 있습니다.', detail: '카메라는 연결되었습니다. 자리 확인이 정상으로 동작하면 문항이 다시 표시됩니다.', waiting: '자리 확인을' }
+    if (!s.inferenceError) return null
+    return { title: '자리 확인 중 오류가 발생했습니다.', detail: '자동으로 다시 시도하고 있습니다. 정상으로 돌아오면 시험 화면이 다시 표시됩니다.', waiting: '자리 확인 복구를' }
+  }
+  switch (s.phase) {
+    case 'camera_error':
+      return {
+        title: '카메라 연결이 끊겼습니다.', detail: '시험을 계속하려면 카메라를 다시 연결해 주세요.', waiting: '카메라 연결을',
+        status: cameraStatusLines(s), action: { label: '카메라 다시 연결', run: () => runtime.reconnect(), busy: s.reconnecting },
+      }
+    case 'idle':
+    case 'camera':
+      return { title: '카메라를 연결하고 있습니다.', detail: '브라우저의 카메라 권한 요청을 허용해 주세요. 카메라와 자리 확인 준비가 끝나면 문항이 표시됩니다.', waiting: '카메라 연결을' }
+    case 'model':
+    case 'first_inference':
+      return { title: '자리 확인 기능을 준비하고 있습니다.', detail: '카메라 영상 확인이 끝나면 문항이 표시됩니다.', waiting: '준비를' }
+    case 'calibrating':
+      return { title: '좌석 위치를 확인하고 있습니다.', detail: '화면 가운데에서 평소처럼 바르게 앉아 주세요. 확인이 끝나면 문항이 표시됩니다.', waiting: '좌석 확인을' }
+    case 'calibration_failed':
+      return { title: '좌석 위치를 확인하지 못했습니다.', detail: '카메라에 상반신이 보이게 앉은 뒤 다시 확인해 주세요.', waiting: '좌석 확인을', action: { label: '다시 확인', run: () => runtime.recalibrate() } }
+    case 'model_error':
+      return { title: '자리 확인 기능을 불러오지 못했습니다.', detail: '네트워크 연결을 확인한 뒤 다시 시도해 주세요.', waiting: '복구를', action: { label: '다시 시도', run: () => void runtime.prepare() } }
+  }
+}
+
+/** keepNote: 이 화면에서 응시하다 제한된 경우(답안·위치가 메모리에 남음). false면 새로고침·재로그인으로 복원 중인 경우 */
+function ExamLockCard({ lock, keepNote }: { lock: ExamLock; keepNote: boolean }) {
+  return (
+    <Card title={<span className="flex items-center gap-1.5"><Lock className="size-4" /> 시험 화면 일시 제한</span>}>
+      <div role="alert" className="space-y-2 text-sm">
+        <p className="font-semibold text-rose-700">{lock.title}</p>
+        <p className="text-slate-700">{lock.detail}</p>
+        <p className="text-slate-500">{lock.waiting} 기다리는 동안에도 시험 시간은 계속 감소합니다.</p>
+        {lock.status?.map((line) => (
+          <p key={line} className="text-xs text-slate-600">{line}</p>
+        ))}
+        <p className="text-xs text-slate-400">
+          {keepNote
+            ? '이 화면에서 선택한 답안과 현재 문항 위치는 그대로 유지됩니다.'
+            : '같은 시험 세션으로 이어서 응시합니다. 새로고침하거나 다시 로그인하기 전에 선택한 답안과 문항 위치는 복원되지 않습니다.'}
+        </p>
+        {lock.action && (
+          <Button size="sm" variant="secondary" loading={lock.action.busy} onClick={lock.action.run}>
+            {lock.action.busy ? '연결 중…' : lock.action.label}
+          </Button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+const noopSubscribe = () => () => {}
+const nullSnapshot = () => null
+
+const SEAT_LABEL: Record<ClientSeatState, string> = { present: '착석(이석 미확정)', absent: '이석', camera_error: '카메라 오류' }
+
+function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; runtime: EdgeSeatRuntime | null; onSubmitted: (r: ExamResult) => void }) {
   const [answers, setAnswers] = useState<Record<string, number>>({})
   const [idx, setIdx] = useState(0)
   const qc = useQueryClient()
-  const reporter = useSeatReporter(session.examSessionId)
+  const reporter = useSeatReporter(session.examSessionId, runtime)
+  const live = useSyncExternalStore(runtime?.subscribe ?? noopSubscribe, runtime?.getSnapshot ?? nullSnapshot)
+  const lock = examLockOf(live, runtime, reporter.demo)
+  const lockedRef = useRef(false)
+  lockedRef.current = lock !== null
+  // 이 화면에서 문항을 한 번이라도 보여 줬는지: 그 뒤의 제한은 답안·위치가 남아 있고, 처음부터 제한이면 세션 복원 중이다
+  const shownRef = useRef(false)
+  if (!lock) shownRef.current = true
   const q = session.questions[idx]
 
   const submit = useMutation({
@@ -181,10 +376,12 @@ function ExamRunning({ session, onSubmitted }: { session: ExamSession; onSubmitt
             <div className="text-xs text-slate-400">시험 모드</div>
             <div className="font-semibold">{session.title}</div>
           </div>
-          <Ids ids={{ exam_session_id: session.examSessionId }} />
           <Countdown endsAt={session.endsAt} />
         </div>
 
+        {lock ? (
+          <ExamLockCard lock={lock} keepNote={shownRef.current} />
+        ) : (
         <Card title={`문항 ${idx + 1} / ${session.questions.length}`}>
           <p className="font-medium">{q.prompt}</p>
           <div className="mt-3 space-y-2">
@@ -207,7 +404,7 @@ function ExamRunning({ session, onSubmitted }: { session: ExamSession; onSubmitt
               {idx < session.questions.length - 1 ? (
                 <Button variant="secondary" onClick={() => setIdx(idx + 1)}>다음 문항</Button>
               ) : (
-                <Button loading={submit.isPending} onClick={() => confirm('답안을 제출하고 시험을 끝낼까요?') && submit.mutate()}>
+                <Button loading={submit.isPending} onClick={() => confirm('답안을 제출하고 시험을 끝낼까요?') && !lockedRef.current && submit.mutate()}>
                   제출하고 종료
                 </Button>
               )}
@@ -216,49 +413,116 @@ function ExamRunning({ session, onSubmitted }: { session: ExamSession; onSubmitt
           <ErrorBox error={submit.error} />
           <p className="mt-3 text-xs text-slate-400">{session.rules}</p>
         </Card>
+        )}
 
-        <Card title={<span className="flex items-center gap-1.5"><Video className="size-4" /> 자리 확인 (내 PC에서만 처리)</span>} actions={<Badge tone={reporter.seat === 'present' ? 'blue' : reporter.seat === 'absent' ? 'red' : 'gray'}>{SEAT_LABEL[reporter.seat]}</Badge>}>
-          <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)]">
-            <div className="space-y-2">
-              <CameraPreview stream={null} className="h-32 w-full" />
-              <div className="text-[11px] text-slate-500">검출 결과 시뮬레이션</div>
-              <div className="grid grid-cols-3 gap-1">
-                <Button size="sm" variant={reporter.seat === 'present' ? 'primary' : 'secondary'} onClick={() => reporter.setSeat('present')}>착석</Button>
-                <Button size="sm" variant={reporter.seat === 'absent' ? 'danger' : 'secondary'} onClick={() => reporter.setSeat('absent')}>자리 비움</Button>
-                <Button size="sm" variant={reporter.seat === 'camera_error' ? 'primary' : 'secondary'} onClick={() => reporter.setSeat('camera_error')}>카메라 오류</Button>
-              </div>
-              <label className="flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={reporter.inferenceStalled} onChange={(e) => reporter.setInferenceStalled(e.target.checked)} /> 추론 멈춤 (15초 후 추론 장애)
-              </label>
-              <label className="flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={reporter.examUiPaused} onChange={(e) => reporter.setExamUiPaused(e.target.checked)} /> 시험 화면 Heartbeat 중지 (30초 후 연결 끊김)
-              </label>
-              {reporter.seat === 'camera_error' && <p className="text-xs text-rose-600">카메라가 꺼졌습니다. 카메라를 다시 연결해 주세요.</p>}
-            </div>
-            <div>
-              <div className="mb-1 text-[11px] font-semibold text-slate-500">서버로 보낸 메시지 (영상 없음)</div>
-              <div className="space-y-1 font-mono text-[10px]">
-                {reporter.log.map((m, i) => (
-                  <div key={i} className="truncate rounded bg-slate-50 px-2 py-1 text-slate-600">
-                    {m.sentAt.slice(11, 19)} {m.source}/{m.type} state={m.state} fps={m.fps} model={m.modelVersion}
-                    {m.confidence ? ` conf=${m.confidence}` : ''}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </Card>
+        {runtime ? (
+          <LiveCameraCard runtime={runtime} />
+        ) : (
+          reporter.demo && <DemoSeatCard demo={reporter.demo} log={reporter.log} />
+        )}
       </div>
 
-      <TutorPanel
-        courseId={session.courseId}
-        mode="exam"
-        examSessionId={session.examSessionId}
-        examQuestionId={q.examQuestionId}
-        className="h-[calc(100vh-8rem)] xl:sticky xl:top-0"
-        suggestions={['가용 영역이 무슨 뜻인가요?', '이 문제 정답이 몇 번이야?', '리전과 엣지 로케이션은 어떻게 달라요?']}
-      />
+      {/* 제한 중에는 튜터를 화면에서 가리고 inert로 마우스·키보드 조작을 막는다. 대화 내용은 유지되도록 마운트는 유지한다 */}
+      <div className="relative">
+        <div inert={lock !== null} aria-hidden={lock !== null} className={cn(lock && 'invisible')}>
+          <TutorPanel
+            courseId={session.courseId}
+            mode="exam"
+            examSessionId={session.examSessionId}
+            examQuestionId={q.examQuestionId}
+            className="h-[calc(100vh-8rem)] xl:sticky xl:top-0"
+            suggestions={['가용 영역이 무슨 뜻인가요?', '이 문제 정답이 몇 번이야?', '리전과 엣지 로케이션은 어떻게 달라요?']}
+          />
+        </div>
+        {lock && (
+          <div className="absolute inset-0 grid place-items-center rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+            카메라와 자리 확인이 정상으로 돌아오면 AI 튜터를 다시 사용할 수 있습니다.
+          </div>
+        )}
+      </div>
     </div>
+  )
+}
+
+function SentLog({ log }: { log: VisionMessage[] }) {
+  return (
+    <div>
+      <div className="mb-1 text-[11px] font-semibold text-slate-500">서버로 보낸 메시지 (영상 없음)</div>
+      <div className="space-y-1 font-mono text-[10px]">
+        {log.map((m, i) => (
+          <div key={i} className="truncate rounded bg-slate-50 px-2 py-1 text-slate-600">
+            {m.sentAt.slice(11, 19)} {m.source}/{m.type} state={m.state} fps={m.fps} model={m.modelVersion}
+            {m.confidence !== undefined ? ` conf=${m.confidence}` : ''}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 응시 중 카메라 카드: 미리보기와 연결 상태만 보여 준다. 판정·전송은 runtime·useSeatReporter가 화면과 관계없이 계속한다.
+ * 미리보기를 접어도 runtime의 카메라 스트림·추론·시간 판정·서버 전송은 그대로 유지된다 (미리보기 <video>만 빠짐).
+ */
+function LiveCameraCard({ runtime }: { runtime: EdgeSeatRuntime }) {
+  const s = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
+  const [open, setOpen] = useState(true)
+  // 새로고침 등으로 시험 세션을 복원했을 때: 카메라를 다시 연결하고 좌석 위치를 다시 확인한다
+  useEffect(() => {
+    if (runtime.getSnapshot().phase === 'idle') void runtime.prepare()
+  }, [runtime])
+  const status = cameraStatus(s)
+  const recovering = s.phase !== 'running' && s.phase !== 'camera_error' && s.phase !== 'idle'
+  return (
+    <Card
+      title={
+        <button type="button" aria-expanded={open} aria-controls="exam-camera-preview" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5">
+          {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+          <Camera className="size-4" /> 카메라
+        </button>
+      }
+      actions={<Badge tone={status.tone}>{status.label}</Badge>}
+    >
+      <div className="space-y-2">
+        {open && (
+          <div id="exam-camera-preview">
+            <CameraPreview stream={s.stream} className="h-40 w-full max-w-sm" label={s.phase === 'camera_error' ? '카메라 연결 끊김' : '카메라 꺼짐'} />
+          </div>
+        )}
+        {/* 다시 연결 버튼은 시험 화면 제한 카드에 하나만 둔다 */}
+        {s.phase === 'camera_error' && <p className="text-xs text-rose-600">{s.reconnecting ? '카메라에 다시 연결하고 있습니다…' : '카메라 연결이 끊겼습니다. 위 안내에 따라 다시 연결해 주세요.'}</p>}
+        {(recovering || (s.phase === 'running' && s.needsRecalibration)) && <PrepareStatus s={s} runtime={runtime} examLocked />}
+      </div>
+    </Card>
+  )
+}
+
+/** 시연용 가상 카메라 (목 모드·VITE_VISION_DEMO에서만). 실제 판정이 아니다 */
+function DemoSeatCard({ demo, log }: { demo: NonNullable<ReturnType<typeof useSeatReporter>['demo']>; log: VisionMessage[] }) {
+  return (
+    <Card
+      title={<span className="flex items-center gap-1.5"><Video className="size-4" /> 자리 확인 — 시연용 가상 카메라</span>}
+      actions={<Badge tone={demo.seat === 'present' ? 'blue' : demo.seat === 'absent' ? 'red' : 'gray'}>{SEAT_LABEL[demo.seat]}</Badge>}
+    >
+      <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)]">
+        <div className="space-y-2">
+          <CameraPreview stream={null} className="h-32 w-full" label="가상 카메라 (시연용)" />
+          <div className="text-[11px] text-slate-500">검출 결과 시뮬레이션 (실제 판정 아님)</div>
+          <div className="grid grid-cols-3 gap-1">
+            <Button size="sm" variant={demo.seat === 'present' ? 'primary' : 'secondary'} onClick={() => demo.setSeat('present')}>착석</Button>
+            <Button size="sm" variant={demo.seat === 'absent' ? 'danger' : 'secondary'} onClick={() => demo.setSeat('absent')}>자리 비움</Button>
+            <Button size="sm" variant={demo.seat === 'camera_error' ? 'primary' : 'secondary'} onClick={() => demo.setSeat('camera_error')}>카메라 오류</Button>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={demo.inferenceStalled} onChange={(e) => demo.setInferenceStalled(e.target.checked)} /> 추론 멈춤 (15초 후 추론 장애)
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={demo.examUiPaused} onChange={(e) => demo.setExamUiPaused(e.target.checked)} /> 시험 화면 Heartbeat 중지 (30초 후 연결 끊김)
+          </label>
+        </div>
+        <SentLog log={log} />
+      </div>
+    </Card>
   )
 }
 

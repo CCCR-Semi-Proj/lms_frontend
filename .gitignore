@@ -40,6 +40,8 @@ venv/
 
 # ---------- 모델·데이터 산출물 ----------
 *.onnx
+# 예외: 시험 자리 확인용 FP32 모델 한 개만 추적한다(출처·해시: docs/VISION_DEPLOYMENT.md 1절)
+!public/vision/models/yolox_nano_fp32.onnx
 *.pt
 calibration_images/
 eval_images/

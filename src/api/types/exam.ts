@@ -67,8 +67,10 @@ export interface VisionMessage {
   stateSince: ISODateString
   modelVersion: string
   fps: number
-  lastInferenceAt: ISODateString
+  /** 마지막으로 실제 추론에 성공한 시각. 아직 한 번도 성공하지 못했으면 보내지 않는다 (서버 스키마상 선택) */
+  lastInferenceAt?: ISODateString
   sentAt: ISODateString
+  /** 착석 근거 박스의 검출 점수(0~1). 착석이 아닐 때는 보내지 않는다. 확률·정확도가 아니다 */
   confidence?: number
 }
 
