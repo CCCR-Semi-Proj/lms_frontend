@@ -49,6 +49,7 @@ export const blockReportApi = {
 
 export const examApi = {
   start: (body: T.StartExamRequest) => api.post<T.ExamSession>('/exams/sessions', body),
+  list: (courseId?: string) => api.get<T.ExamSummary[]>('/exams/sessions', { courseId }),
   current: () => api.get<T.ExamSession | null>('/exams/sessions/current'),
   submit: (examSessionId: string, body: T.SubmitExamRequest) =>
     api.post<T.ExamResult>(`/exams/sessions/${examSessionId}/submit`, body),

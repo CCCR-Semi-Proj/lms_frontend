@@ -157,6 +157,7 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 | POST | `/block-reports` 🔑 | 수강생 | 차단 신고 | BLOCK_REPORTS |
 | GET | `/block-reports` | 수강생 | 내 신고 | BLOCK_REPORTS, TUTOR_TURNS |
 | POST | `/exams/sessions` | 수강생 | 모의시험 시작 | EXAM_SESSIONS, EXAM_SESSION_QUESTIONS, VISION_SESSIONS |
+| GET | `/exams/sessions` | 수강생 | 끝난 모의시험 목록 | EXAM_SESSIONS, EXAM_ANSWERS |
 | GET | `/exams/sessions/current` | 수강생 | 진행 중 시험 | EXAM_SESSIONS |
 | POST | `/exams/sessions/{examSessionId}/submit` | 수강생 | 시험 제출 | EXAM_ANSWERS |
 | GET | `/exams/sessions/{examSessionId}/result` | 수강생 | 시험 결과 | EXAM_ANSWERS, QUESTIONS, BLOCK_REPORTS |
@@ -652,6 +653,24 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 - `title`·`rules`는 시작 시점 값을 저장한다.
 - VISION_SESSIONS 행을 함께 만든다(`opened_at`).
 
+### GET `/exams/sessions` — 수강생
+
+**용도**: 내 끝난 모의시험 목록. 모의시험 화면의 "지난 모의시험"에 쓴다. 문항별 결과는 `GET /exams/sessions/{examSessionId}/result`로 본다.
+
+쿼리: `courseId`(선택) — 이 과목의 시험만.
+
+```json
+[{
+  "examSessionId": "exs-…", "courseId": "aws-saa-c03", "title": "AWS SAA-C03 모의시험",
+  "status": "submitted",            // submitted: 제출(시간 종료 자동 제출 포함) · expired: 제출 없이 시간 종료
+  "startedAt": "…", "endsAt": "…",
+  "submittedAt": "…",               // expired면 null
+  "score": 7, "total": 10
+}]
+```
+
+`submitted`·`expired` 시험만 최신 시작순으로 반환한다. 지금 수강 중인 과목의 시험만 포함한다.
+
 ### GET `/exams/sessions/current` — 수강생
 
 **용도**: 진행 중인 시험이 있으면 돌려준다. 새로고침 뒤 시험을 이어서 볼 때 쓴다.
@@ -667,15 +686,16 @@ ID는 문자열이며 프론트는 형식을 해석하지 않는다.
 ```
 
 200: `ExamResult`. 세션을 `submitted`로 바꾸고 `submitted_at`, VISION_SESSIONS `closed_at`을 기록한다. 이 세션에서 오탐 확정된 신고의 답변을 재생성·공개한다(`released_at`).
-오류: `404`, `409 ALREADY_SUBMITTED`, `400 INVALID_EXAM_QUESTION`, `400 INVALID_CHOICE`
+시험 시간(`endsAt`)이 끝나면 화면이 그때까지의 답안을 자동 제출한다. `endsAt` + 30초가 지나도 제출이 없으면 서버가 세션을 `expired`로 닫고, 이후 제출은 `409 EXAM_EXPIRED`다(화면은 결과 API로 결과를 받아 보여 준다).
+오류: `404`, `409 ALREADY_SUBMITTED`, `409 EXAM_EXPIRED`, `400 INVALID_EXAM_QUESTION`, `400 INVALID_CHOICE`
 
 ### GET `/exams/sessions/{examSessionId}/result` — 수강생
 
-**용도**: 제출한 시험의 결과(문항별 정답·해설, 공개된 튜터 답변)를 다시 본다.
+**용도**: 끝난 시험(`submitted`·`expired`)의 결과(문항별 정답·해설, 공개된 튜터 답변)를 다시 본다. `expired`는 제출된 답안이 없어 모든 문항이 미응답이다.
 
 ```json
 {
-  "examSessionId": "exs-…", "score": 7, "total": 10,
+  "examSessionId": "exs-…", "status": "submitted", "score": 7, "total": 10,
   "items": [{
     "examQuestionId": "eq-01", "questionId": "c-u3-05",
     "prompt": "…", "choices": ["…"],

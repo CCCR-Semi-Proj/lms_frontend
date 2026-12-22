@@ -3,8 +3,9 @@ import { Camera, CameraOff, CheckCircle2, ChevronDown, ChevronRight, Clock, Lock
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '@/api/client'
 import { examApi } from '@/api/endpoints'
-import type { ClientSeatState, ExamResult, ExamSession, VisionMessage } from '@/api/types'
-import { Badge, Button, Card, cn, ErrorBox, PageHeader, ProgressBar, Spinner } from '@/components/ui'
+import type { ClientSeatState, ExamResult, ExamSession, ExamSummary, VisionMessage } from '@/api/types'
+import { Badge, Button, Card, cn, Empty, ErrorBox, PageHeader, ProgressBar, Spinner } from '@/components/ui'
+import { dateTime } from '@/lib/format'
 import { TutorPanel } from './TutorPanel'
 import { useCourseId } from './useCourseId'
 import { useSeatReporter, VISION_DEMO_ALLOWED } from './useSeatReporter'
@@ -13,12 +14,15 @@ import { EdgeSeatRuntime, type SeatSnapshot } from './vision/runtime'
 export function ExamPage() {
   const current = useQuery({ queryKey: ['exam-current'], queryFn: examApi.current })
   const [result, setResult] = useState<{ result: ExamResult; timedOut: boolean } | null>(null)
+  // 지난 모의시험 목록에서 고른 시험
+  const [pastExamId, setPastExamId] = useState<string | null>(null)
   // 카메라·모델·보정 상태는 시작 전 화면 → 응시 화면으로 그대로 넘긴다. 이 화면을 떠나면 모두 정리한다.
   const [runtime] = useState(() => new EdgeSeatRuntime())
   const [virtualCam, setVirtualCam] = useState(false)
   useEffect(() => () => runtime.stop(), [runtime])
   if (current.isLoading) return <Spinner />
   if (result) return <ExamResultView result={result.result} timedOut={result.timedOut} onBack={() => setResult(null)} />
+  if (pastExamId) return <PastExamResult examSessionId={pastExamId} onBack={() => setPastExamId(null)} />
   if (current.data)
     return (
       <ExamRunning
@@ -31,7 +35,7 @@ export function ExamPage() {
         }}
       />
     )
-  return <ExamLobby runtime={runtime} virtualCam={virtualCam} setVirtualCam={setVirtualCam} />
+  return <ExamLobby runtime={runtime} virtualCam={virtualCam} setVirtualCam={setVirtualCam} onOpenResult={setPastExamId} />
 }
 
 /* ---------------- 시작 전: 카메라 안내·확인 ---------------- */
@@ -147,7 +151,7 @@ function PrivacyDetails() {
   )
 }
 
-function ExamLobby({ runtime, virtualCam, setVirtualCam }: { runtime: EdgeSeatRuntime; virtualCam: boolean; setVirtualCam: (v: boolean) => void }) {
+function ExamLobby({ runtime, virtualCam, setVirtualCam, onOpenResult }: { runtime: EdgeSeatRuntime; virtualCam: boolean; setVirtualCam: (v: boolean) => void; onOpenResult: (examSessionId: string) => void }) {
   const courseId = useCourseId()
   const s = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
   const [agreed, setAgreed] = useState(false)
@@ -228,8 +232,58 @@ function ExamLobby({ runtime, virtualCam, setVirtualCam }: { runtime: EdgeSeatRu
           </div>
         </Card>
       </div>
+      <ExamHistory courseId={courseId} onOpen={onOpenResult} />
     </>
   )
+}
+
+/* ---------------- 지난 모의시험 ---------------- */
+
+function ExamHistory({ courseId, onOpen }: { courseId: string; onOpen: (examSessionId: string) => void }) {
+  const history = useQuery({ queryKey: ['exam-history', courseId], queryFn: () => examApi.list(courseId) })
+  return (
+    <Card title="지난 모의시험" className="mt-4" bodyClassName="p-0">
+      {history.isLoading && <Spinner />}
+      <ErrorBox error={history.error} className="m-4" />
+      {history.data && !history.data.length && <div className="p-4"><Empty>아직 응시한 모의시험이 없습니다.</Empty></div>}
+      <ul className="divide-y divide-slate-100">
+        {history.data?.map((exam) => <ExamHistoryRow key={exam.examSessionId} exam={exam} onOpen={onOpen} />)}
+      </ul>
+    </Card>
+  )
+}
+
+function ExamHistoryRow({ exam, onOpen }: { exam: ExamSummary; onOpen: (examSessionId: string) => void }) {
+  return (
+    <li>
+      <button className="w-full px-4 py-3 text-left hover:bg-slate-50" onClick={() => onOpen(exam.examSessionId)}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm font-medium">{dateTime(exam.startedAt)}</span>
+            {exam.status === 'expired' && <Badge tone="amber">시간 초과</Badge>}
+          </span>
+          <span className="shrink-0 text-sm font-semibold">{exam.score} / {exam.total}</span>
+        </div>
+        <div className="mt-1 text-xs text-slate-400">
+          {exam.title} · {exam.status === 'expired' ? '제출 없이 종료' : `제출 ${dateTime(exam.submittedAt ?? exam.endsAt)}`}
+        </div>
+      </button>
+    </li>
+  )
+}
+
+/** 지난 시험의 결과를 다시 불러와 결과 화면으로 보여 준다 (시험 후 공개된 튜터 답변 포함) */
+function PastExamResult({ examSessionId, onBack }: { examSessionId: string; onBack: () => void }) {
+  const result = useQuery({ queryKey: ['exam-result', examSessionId], queryFn: () => examApi.result(examSessionId) })
+  if (result.isLoading) return <Spinner />
+  if (!result.data)
+    return (
+      <>
+        <PageHeader title="모의시험 결과" actions={<Button variant="secondary" onClick={onBack}>모의시험 홈</Button>} />
+        <ErrorBox error={result.error} />
+      </>
+    )
+  return <ExamResultView result={result.data} timedOut={false} onBack={onBack} />
 }
 
 /* ---------------- 응시 중 ---------------- */
@@ -380,6 +434,7 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['exam-current'] })
+      qc.invalidateQueries({ queryKey: ['exam-history'] })
       qc.invalidateQueries({ queryKey: ['block-reports'] })
       onSubmitted(r, timeUp)
     },

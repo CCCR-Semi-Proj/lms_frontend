@@ -5,6 +5,7 @@ import type {
   CreateBlockReportRequest,
   ExamResult,
   ExamSession,
+  ExamSummary,
   LoginRequest,
   ProgressReport,
   QuizAttempt,
@@ -382,6 +383,19 @@ export const learnerHandlers = [
     // VISION_SESSIONS 1:1. 첫 heartbeat 전 시간 초과는 opened_at부터 센다
     db.visionSessions.push({ exam_session_id: id, openedAt: t, userId: user.id, courseId, closed: false, state: 'present', stateSince: t, modelVersion: 'yolo-nano-int8', fps: 0, lastInferenceAt: t, lastInferenceHeartbeatAt: t, lastExamUiHeartbeatAt: t })
     return toExamSession(row)
+  }),
+
+  route('get', '/exams/sessions', ['learner'], ({ db, user, url }) => {
+    expireOverdueExams(db, user.id)
+    const courseId = url.searchParams.get('courseId')
+    // 끝난 시험만, 지금 수강 중인 과목만, 최신 시작순
+    return db.examSessions
+      .filter((s) => s.userId === user.id && s.status !== 'in_progress' && user.courseIds.includes(s.courseId) && (!courseId || s.courseId === courseId))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+      .map((s): ExamSummary => {
+        const r = examResult(db, s)
+        return { examSessionId: s.examSessionId, courseId: s.courseId, title: s.title, status: r.status, startedAt: s.startedAt, endsAt: s.endsAt, submittedAt: s.submittedAt ?? null, score: r.score, total: r.total }
+      })
   }),
 
   route('get', '/exams/sessions/current', ['learner'], ({ db, user }) => {
