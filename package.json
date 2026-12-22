@@ -11,7 +11,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:vision": "node --test src/features/learner/vision/tests/*.test.mjs",
+    "vision:model": "node scripts/prepare-vision-model.mjs"
   },
   "msw": {
     "workerDirectory": [
@@ -22,6 +24,7 @@
     "@tanstack/react-query": "^5.108.7",
     "clsx": "^2.1.1",
     "lucide-react": "^1.94.0",
+    "onnxruntime-web": "1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

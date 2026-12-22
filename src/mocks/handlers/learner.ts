@@ -433,7 +433,7 @@ export const learnerHandlers = [
     v!.stateSince = msg.stateSince
     v!.modelVersion = msg.modelVersion
     v!.fps = msg.fps
-    v!.lastInferenceAt = msg.lastInferenceAt
+    if (msg.lastInferenceAt && msg.lastInferenceAt > v!.lastInferenceAt) v!.lastInferenceAt = msg.lastInferenceAt
     v!.confidence = msg.confidence
     return { accepted: true }
   }, { latency: [30, 80] }),
