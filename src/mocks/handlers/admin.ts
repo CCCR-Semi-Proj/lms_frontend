@@ -42,7 +42,11 @@ function toTrace(t: MockTrace): TraceDetail {
 function tickContents(db: MockDb) {
   const t = Date.now()
   for (const d of db.contents) {
-    if (d.status === 'processing' && d.processingUntil && t >= d.processingUntil) {
+    if (d.status === 'pending' && d.processingUntil && t >= d.processingUntil) {
+      d.status = 'processing' // 워커가 집어 가면 처리 중이 된다
+      d.processingUntil = t + 3000
+      d.updatedAt = now()
+    } else if (d.status === 'processing' && d.processingUntil && t >= d.processingUntil) {
       if (d.fileName.includes('fail') && d.attempts < 2) {
         d.status = 'failed'
         d.error = '전처리 실패: 지원하지 않는 형식 (Lambda: content-preprocess)'
@@ -181,7 +185,8 @@ export const adminHandlers = [
   route('post', '/admin/contents', [...ADMIN], async ({ db, user, body, requestId }) => {
     const req = await body<UploadContentRequest>()
     const unit = UNITS.find((u) => u.id === req.unitId) ?? fail(400, 'INVALID_UNIT', '단원을 선택하세요.')
-    if (!req.fileName?.trim()) fail(400, 'EMPTY_FILE', '파일을 선택하세요.')
+    if (!req.fileName?.trim()) fail(400, 'EMPTY_FILE', '파일명을 입력하세요.')
+    if (!req.body?.trim()) fail(400, 'EMPTY_FILE', '문서 본문이 비어 있습니다.')
     const docId = 'doc-' + req.fileName.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
     const prev = db.contents.filter((c) => c.docId === docId)
     const version = prev.length ? Math.max(...prev.map((p) => p.version)) + 1 : 1
@@ -194,11 +199,11 @@ export const adminHandlers = [
       unitTitle: unit.title,
       version,
       s3Key: `s3://lms-content-raw/${unit.courseId}/${docId}/v${version}${req.fileName.match(/\.[^.]+$/)?.[0] ?? ''}`,
-      status: 'processing' as const,
+      status: 'pending' as const,
       chunkCount: 0,
-      attempts: 1,
+      attempts: 0,
       updatedAt: now(),
-      processingUntil: Date.now() + 5000,
+      processingUntil: Date.now() + 2000,
     }
     db.contents.unshift(doc)
     addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'content.upload', targetId: `${docId} v${version}`, request_id: requestId, after: { s3Key: doc.s3Key } })
@@ -207,7 +212,8 @@ export const adminHandlers = [
 
   route('post', '/admin/contents/:docId/reprocess', [...ADMIN], ({ db, user, params, requestId }) => {
     const doc = db.contents.find((c) => c.docId === params.docId) ?? fail(404, 'NOT_FOUND', '문서가 없습니다.')
-    if (doc.status === 'processing') fail(409, 'ALREADY_PROCESSING', '이미 처리 중입니다.')
+    if (doc.status === 'pending' || doc.status === 'processing') fail(409, 'ALREADY_PROCESSING', '이미 처리 중인 문서입니다.')
+    if (doc.status !== 'failed') fail(409, 'CONTENT_NOT_FAILED', '처리에 실패한 최신 버전만 재처리할 수 있습니다.')
     doc.status = 'processing'
     doc.attempts += 1
     doc.processingUntil = Date.now() + 4000

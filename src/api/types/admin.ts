@@ -35,7 +35,7 @@ export interface RolePermission {
 }
 
 /* ---------- 콘텐츠 ---------- */
-export type ContentStatus = 'uploaded' | 'processing' | 'completed' | 'failed'
+export type ContentStatus = 'uploaded' | 'pending' | 'processing' | 'completed' | 'failed'
 
 /** 문서 버전 한 건 (ERD: DOCUMENTS + DOCUMENT_VERSIONS, chunkCount = DOCUMENT_CHUNKS 수) */
 export interface ContentDocument {
@@ -58,6 +58,8 @@ export interface UploadContentRequest {
   fileName: string
   title: string
   unitId: string
+  /** 문서 본문(마크다운·텍스트, 최대 500,000자). 서버가 S3에 저장한다. */
+  body: string
 }
 
 /** POST /admin/units */
