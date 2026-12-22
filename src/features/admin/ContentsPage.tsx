@@ -8,10 +8,14 @@ import { dateTime } from '@/lib/format'
 
 const STATUS: Record<ContentStatus, [string, 'gray' | 'blue' | 'green' | 'red']> = {
   uploaded: ['업로드됨', 'gray'],
+  pending: ['처리 대기', 'gray'],
   processing: ['처리 중', 'blue'],
   completed: ['임베딩 완료', 'green'],
   failed: ['실패', 'red'],
 }
+
+// 서버(RegisterContent.body)의 길이 상한
+const MAX_BODY_CHARS = 500_000
 
 const KIND: Record<string, string> = { lesson: '강의', lab: '실습', reference: '참고' }
 
@@ -267,11 +271,16 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
 function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: ContentDocument[]; loading: boolean; onRefresh: () => void }) {
   const qc = useQueryClient()
   const [file, setFile] = useState('')
+  const [fileBody, setFileBody] = useState('')
+  const [fileError, setFileError] = useState('')
+  const [fileKey, setFileKey] = useState(0)
   const [title, setTitle] = useState('')
   const upload = useMutation({
-    mutationFn: () => adminApi.upload({ fileName: file, title, unitId: unit.id }),
+    mutationFn: () => adminApi.upload({ fileName: file, title, unitId: unit.id, body: fileBody }),
     onSuccess: () => {
       setFile('')
+      setFileBody('')
+      setFileKey((k) => k + 1) // 파일 입력 칸을 비운다
       setTitle('')
       qc.invalidateQueries({ queryKey: ['admin', 'contents'] })
       qc.invalidateQueries({ queryKey: ['admin', 'units'] })
@@ -281,6 +290,19 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
     mutationFn: adminApi.reprocess,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'contents'] }),
   })
+
+  async function pickFile(f: File | undefined) {
+    setFile('')
+    setFileBody('')
+    setFileError('')
+    if (!f) return
+    if (!/\.(md|markdown|txt)$/i.test(f.name)) return setFileError('.md, .markdown, .txt 파일만 올릴 수 있습니다.')
+    const text = await f.text()
+    if (!text.trim()) return setFileError('문서 본문이 비어 있습니다.')
+    if (text.length > MAX_BODY_CHARS) return setFileError(`본문은 ${MAX_BODY_CHARS.toLocaleString()}자 이하여야 합니다. (현재 ${text.length.toLocaleString()}자)`)
+    setFile(f.name)
+    setFileBody(text)
+  }
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -295,12 +317,12 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
                   {d.error && <div className="mt-1 text-xs text-rose-600">{d.error}</div>}
                 </Td>
                 <Td>v{d.version}</Td>
-                <Td><Badge tone={STATUS[d.status][1]}>{STATUS[d.status][0]}</Badge></Td>
+                <Td><Badge tone={(STATUS[d.status] ?? ['gray', 'gray'])[1]}>{(STATUS[d.status] ?? [d.status])[0]}</Badge></Td>
                 <Td>{d.chunkCount}</Td>
                 <Td>{d.attempts}</Td>
                 <Td className="whitespace-nowrap text-xs text-slate-500">{dateTime(d.updatedAt)}</Td>
                 <Td>
-                  <Button size="sm" variant={d.status === 'failed' ? 'primary' : 'secondary'} disabled={d.status === 'processing'} onClick={() => reprocess.mutate(d.docId)}>재처리</Button>
+                  <Button size="sm" variant={d.status === 'failed' ? 'primary' : 'secondary'} disabled={d.status !== 'failed'} onClick={() => reprocess.mutate(d.docId)}>재처리</Button>
                 </Td>
               </tr>
             ))}
@@ -315,8 +337,9 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
         <div className="space-y-3">
           <div>
             <Label>파일</Label>
-            <Input type="file" onChange={(e) => setFile(e.target.files?.[0]?.name ?? '')} />
-            <p className="mt-1 text-[11px] text-slate-400">목 모드: 파일 이름만 전송합니다. 이름에 "fail"이 있으면 처리 실패를 재현합니다.</p>
+            <Input key={fileKey} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" onChange={(e) => pickFile(e.target.files?.[0])} />
+            <p className="mt-1 text-[11px] text-slate-400">마크다운·텍스트 파일(.md, .markdown, .txt)만 올릴 수 있습니다. 본문은 최대 {MAX_BODY_CHARS.toLocaleString()}자입니다.</p>
+            {fileError && <p className="mt-1 text-[11px] text-rose-600">{fileError}</p>}
           </div>
           <div>
             <Label>제목</Label>
