@@ -230,44 +230,41 @@ export interface ModelEvalRow {
 
 export interface HarnessEvalSummary {
   totalEvents: number
-  accuracy: number
-  undecidedRate: number
-  falsePositiveRate: number
-  missRate: number
-  missedViolations: number
+  /** 평가 결과가 없으면 null */
+  accuracy: number | null
+  undecidedRate: number | null
+  falsePositiveRate: number | null
+  missRate: number | null
+  missedViolations: number | null
 }
 
 export interface EvalDashboard {
-  runAt: ISODateString
+  runAt: ISODateString | null
   rows: ModelEvalRow[]
   harness: HarnessEvalSummary
   appeals: { processed: number; correctionRate: number | null; aiInstructorAgreement: number | null }
 }
 
-export interface TraceSpan {
-  spanId: string
-  parentId?: string
+/** DB에 남은 기록 하나. name은 kind에 따라 튜터 모드·모델 ID·규칙 ID·감사 action이다 */
+export interface TraceEvent {
+  kind: 'tutor_turn' | 'model_call' | 'harness_check' | 'audit'
   name: string
-  kind: 'node' | 'tool' | 'llm' | 'harness' | 'db' | 'http'
-  startMs: number
-  durationMs: number
-  status: 'ok' | 'blocked' | 'error'
-  attributes: Record<string, string | number>
+  status: string | null
+  createdAt: ISODateString
+  durationMs: number | null
 }
 
 export interface TraceSummary {
   request_id: string
   trace_id: string
-  thread_id?: string
-  user_id: string
-  name: string
-  status: 'ok' | 'blocked' | 'error'
-  durationMs: number
-  createdAt: ISODateString
+  startedAt: ISODateString
+  updatedAt: ISODateString
+  eventCount: number
+  grafanaUrl?: string | null
 }
 
 export interface TraceDetail extends TraceSummary {
-  spans: TraceSpan[]
+  events: TraceEvent[]
 }
 
 /* ---------- 시스템 상태 ---------- */

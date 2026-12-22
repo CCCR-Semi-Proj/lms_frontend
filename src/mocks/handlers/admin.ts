@@ -9,17 +9,34 @@ import type {
   RolePermission,
   RuleReviewItem,
   SystemStatus,
+  TraceDetail,
   UpdateModelSettingsRequest,
   UpdateRuleRequest,
   UpdateUserRequest,
   UploadContentRequest,
 } from '@/api/types'
 import { COURSES, UNITS } from '../db/content'
-import { addAudit, courseIdsOf, now, toAdminUser, type MockDb } from '../db'
+import { addAudit, courseIdsOf, now, toAdminUser, type MockDb, type MockTrace } from '../db'
 import { buildBoard } from '../logic/vision'
 import { fail, route } from './util'
 
 const ADMIN = ['admin'] as const
+
+/** 백엔드처럼 모델 호출·하네스 검사·튜터 응답만 내보낸다 (목 튜터는 항상 학습 모드로 표시) */
+function toTrace(t: MockTrace): TraceDetail {
+  const start = new Date(t.createdAt).getTime() - t.durationMs
+  const events: TraceDetail['events'] = t.spans
+    .filter((s) => s.kind === 'llm' || s.kind === 'harness')
+    .map((s) => ({
+      kind: s.kind === 'llm' ? 'model_call' : 'harness_check',
+      name: String((s.kind === 'llm' ? s.attributes.model : s.attributes.rule_id) ?? s.name),
+      status: s.kind === 'llm' ? null : s.status === 'ok' ? 'passed' : s.status,
+      createdAt: new Date(start + s.startMs + s.durationMs).toISOString(),
+      durationMs: s.kind === 'llm' ? s.durationMs : null,
+    }))
+  events.push({ kind: 'tutor_turn', name: 'study', status: t.status === 'ok' ? 'answered' : t.status, createdAt: t.createdAt, durationMs: null })
+  return { request_id: t.request_id, trace_id: t.trace_id, startedAt: events[0].createdAt, updatedAt: t.createdAt, eventCount: events.length, grafanaUrl: null, events }
+}
 
 /** 처리 중 문서는 시간이 지나면 완료/실패로 바뀐다 (Lambda 전처리·임베딩 흉내) */
 function tickContents(db: MockDb) {
@@ -283,8 +300,11 @@ export const adminHandlers = [
     } satisfies EvalDashboard
   }),
 
-  route('get', '/admin/traces', [...ADMIN], ({ db }) => db.traces.map(({ spans: _s, ...t }) => t)),
-  route('get', '/admin/traces/:requestId', [...ADMIN], ({ db, params }) => db.traces.find((t) => t.request_id === params.requestId) ?? fail(404, 'NOT_FOUND', '트레이스가 없습니다.')),
+  route('get', '/admin/traces', [...ADMIN], ({ db }) => db.traces.map(toTrace).map(({ events: _e, ...t }) => t)),
+  route('get', '/admin/traces/:requestId', [...ADMIN], ({ db, params }) => {
+    const t = db.traces.find((x) => x.request_id === params.requestId)
+    return t ? toTrace(t) : fail(404, 'NOT_FOUND', '트레이스가 없습니다.')
+  }),
 
   /* ---------- 시스템 상태 ---------- */
   route('get', '/admin/system/status', [...ADMIN], ({ db }) =>
