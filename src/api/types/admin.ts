@@ -15,7 +15,6 @@ export interface AdminUser {
 }
 
 export interface UpdateUserRequest {
-  role?: Role
   /** 주면 COURSE_MEMBERSHIPS를 이 목록으로 바꾼다 */
   courseIds?: string[]
   active?: boolean

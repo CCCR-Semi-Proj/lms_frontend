@@ -68,8 +68,8 @@ export const adminHandlers = [
   route('patch', '/admin/users/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
     const target = db.users.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '사용자가 없습니다.')
     const req = await body<UpdateUserRequest>()
+    if ('role' in req) fail(400, 'INVALID_USER', '계정 역할은 변경할 수 없습니다.')
     const before = { role: target.role, courseIds: courseIdsOf(db, target.id), active: target.active }
-    if (req.role !== undefined) target.role = req.role
     if (req.active !== undefined) target.active = req.active
     // COURSE_MEMBERSHIPS를 요청한 목록으로 바꾼다
     if (req.courseIds) db.memberships = [...db.memberships.filter((m) => m.userId !== target.id), ...req.courseIds.map((courseId) => ({ userId: target.id, courseId }))]
