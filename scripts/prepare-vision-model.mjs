@@ -1,5 +1,5 @@
-// 로컬 개발용: 검증된 YOLOX-Nano FP32 모델을 public/vision/models/에 복사한다 (해시 확인).
-// 모델 파일은 Git에 올리지 않는다(.gitignore의 *.onnx). 운영 배포 위치는 인프라 담당과 협의해 VITE_VISION_MODEL_URL로 지정한다.
+// 검증된 YOLOX-Nano FP32 모델을 public/vision/models/에 복사한다 (해시 확인).
+// 모델은 저장소에 포함되어 있다(.gitignore 예외 한 개). 백엔드에서 다시 변환한 모델로 바꿀 때만 쓴다.
 //   pnpm vision:model [모델 경로]   (기본: ../lms_backend/edge/yolo/models/yolox_nano_fp32.onnx)
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'

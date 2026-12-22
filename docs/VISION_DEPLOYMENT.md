@@ -13,11 +13,25 @@
 | 앱 JS·CSS | `/assets/index-<빌드 해시>.js`, `.css` | 약 1.2 MB / 37 kB (gzip 358 kB / 7 kB) | 200 |
 | ONNX Runtime JS 글루 `ort-wasm-simd-threaded.mjs` | — | 앱 JS에 포함 | 요청 없음(별도 배포 불필요) |
 
-- 모델 원본은 `lms_backend/edge/yolo/models/yolox_nano_fp32.onnx`에서 만들며 두 저장소 모두 Git에 올리지 않습니다. 따라서 빌드 산출물에 모델을 넣는 단계가 따로 필요합니다.
-  - 방법 A (정적 파일): 빌드 전에 `pnpm vision:model [원본 경로]`로 해시를 확인해 `public/vision/models/`에 복사하면 `dist/vision/models/`에 포함됩니다.
-  - 방법 B (S3·CloudFront 등): 모델을 별도 경로에 올리고 빌드할 때 `VITE_VISION_MODEL_URL`에 전체 주소를 넣습니다. 다른 출처라면 CORS가 필요합니다.
-  - 어느 방법이든 배포된 파일의 SHA-256이 위 값과 같아야 합니다.
+- 모델은 프론트엔드 Git 저장소의 `public/vision/models/yolox_nano_fp32.onnx`에 포함합니다(인프라 담당과 협의해 결정). Vite가 `public/`을 그대로 복사하므로 `pnpm build` 결과 `dist/vision/models/`에 들어가고, Docker 이미지에서는 `/usr/share/nginx/html/vision/models/`로 배포됩니다. 별도 복사·다운로드 단계는 없습니다.
+  - `.gitignore`는 `*.onnx`를 계속 제외하고 이 파일 하나만 예외로 둡니다. INT8 모델, 원본 가중치(`.pth`), 평가 사진, 웹캠 기록은 올리지 않습니다.
+  - 모델을 다른 출처(S3·CloudFront 등)에서 받으려면 빌드할 때 `VITE_VISION_MODEL_URL`에 전체 주소를 넣습니다. 다른 출처라면 CORS가 필요합니다.
+  - 어느 방법이든 배포된 파일의 SHA-256이 위 값과 같아야 합니다. 모델을 바꾸면 `OPERATING.modelVersion`·`modelSha256`·`modelBytes`도 함께 바꿉니다.
 - ONNX Runtime Web은 `onnxruntime-web` 1.31.1로 고정합니다(`package.json`). WASM 빌드(`onnxruntime-web/wasm`), SIMD, 1스레드를 쓰며 WebGPU·WebGL은 쓰지 않습니다.
+
+### 모델 출처와 라이선스
+
+| 항목 | 값 |
+|---|---|
+| 출처 | [Megvii-BaseDetection/YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) 공식 릴리스 `0.1.1rc0`의 `yolox_nano.pth` |
+| 원본 가중치 | 7,694,953 bytes, SHA-256 `cd28f55fbbc1829f99d9ac9b38a16d259a22889739c8728ea877610201feff7b` |
+| 변환 | YOLOX 소스 커밋 `419778480ab6ec0590e5d3831b3afb3b46ab2aa3`(태그 0.3.0), `lms_backend/edge/yolo/export_fp32.py`. 공식 `tools/export_onnx.py`와 같은 순서이며 `torch.onnx.export(dynamo=False)`, opset 13 / IR 7, onnxsim 생략. 가중치 값은 바꾸지 않았습니다(재학습·양자화 없음) |
+| 결과 | `yolox_nano_fp32.onnx` 3,713,684 bytes, SHA-256 `24870a955c3b245df22197af2efd95abbbd319aa0cf402f199bcfbd7f2792891` |
+| 변환 검증 | `verify_onnx.py`로 구조와 PyTorch·공식 데모 출력 비교(상세: `lms_backend/edge/yolo/README.md` 9~10절) |
+
+- YOLOX 소스코드는 Apache License 2.0입니다(저장소 `LICENSE`). 이 저장소에는 YOLOX 소스를 복사하지 않았습니다.
+- 공식 가중치에 별도 라이선스나 재배포 조건은 적혀 있지 않으며, 저장소의 Apache-2.0이 가중치에도 적용되는지는 확인되지 않았습니다. 관련 질문(YOLOX 이슈 #1915, #1865)에도 2026-12-22 기준 관리자 답변이 없습니다. 학습 데이터(COCO)의 이용 조건도 따로 확인하지 않았습니다.
+- 팀은 교육용 비상업적 프로젝트이고 단기 배포 후 삭제한다는 조건으로 포함을 결정했습니다. 프로젝트가 끝나면 배포 이미지와 함께 모델 파일을 삭제해야 하며, 상업적 사용이나 다른 용도로 재배포하지 않습니다.
 
 ## 2. HTTP 설정
 
@@ -41,13 +55,12 @@
 |---|---|---|
 | `VITE_API_MODE` | `real` | `mock`이면 MSW 목 응답이므로 운영에서 쓰지 않습니다 |
 | `VITE_API_BASE_URL` | `/api` | 백엔드 라우터 접두사 (백엔드는 기존 `/api/v1`도 지원) |
-| `VITE_VISION_MODEL_URL` | 비움(같은 출처 `/vision/models/...`) 또는 모델 전체 URL | 1절 방법 B |
+| `VITE_VISION_MODEL_URL` | 비움(같은 출처 `/vision/models/...`) 또는 모델 전체 URL | 비우면 이미지에 포함된 모델을 씁니다(1절) |
 | `VITE_VISION_DEMO` | 비우거나 `false` | `true`면 시연용 가상 카메라 버튼이 보입니다. 운영에서 가상 카메라로 대체하지 않습니다 |
 | `API_PROXY_TARGET` | 운영 불필요 | 개발 서버 프록시 전용 |
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm vision:model /path/to/yolox_nano_fp32.onnx   # 방법 A. 해시가 다르면 실패합니다
 VITE_API_MODE=real VITE_API_BASE_URL=/api pnpm build   # 결과: dist/
 ```
 
@@ -66,6 +79,7 @@ VITE_API_MODE=real VITE_API_BASE_URL=/api pnpm build   # 결과: dist/
 
 ## 5. 배포 전에 정할 것
 
-- 모델 배포 방식(정적 파일 또는 S3·CDN)과 캐시·버전 관리 규칙
+- 모델 캐시·버전 관리 규칙(배포 방식은 프론트엔드 이미지 정적 파일로 결정)
+- 프로젝트 종료 후 모델 파일과 배포 이미지 삭제 일정
 - 비전 작업자 배포 형태와 복제 수
 - 비전 상태·이벤트 보존 기간

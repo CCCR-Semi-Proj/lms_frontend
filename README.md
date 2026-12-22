@@ -229,10 +229,10 @@ src/
 ### 로컬 실행
 
 ```bash
-pnpm install && pnpm vision:model
+pnpm install
 ```
 
-`pnpm vision:model`은 `../lms_backend/edge/yolo/models/yolox_nano_fp32.onnx`의 해시를 확인한 뒤 `public/vision/models/`로 복사합니다(경로가 다르면 인자로 지정). 모델 파일은 Git에 올리지 않습니다. 실제 백엔드에 연결할 때는 `.env`의 `VITE_API_BASE_URL=/api` 기본값을 그대로 쓰고, 백엔드의 비전 작업자(`python -m app.safety.vision.worker`)도 함께 실행합니다.
+모델 파일(`public/vision/models/yolox_nano_fp32.onnx`)은 저장소에 포함되어 있어 따로 받을 필요가 없습니다. 출처·변환 내역·라이선스는 [docs/VISION_DEPLOYMENT.md](docs/VISION_DEPLOYMENT.md) 1절에 있습니다. 백엔드에서 모델을 다시 변환했다면 `pnpm vision:model [경로]`로 해시를 확인해 덮어쓸 수 있습니다. 실제 백엔드에 연결할 때는 `.env`의 `VITE_API_BASE_URL=/api` 기본값을 그대로 쓰고, 백엔드의 비전 작업자(`python -m app.safety.vision.worker`)도 함께 실행합니다.
 
 ```bash
 pnpm test:vision
