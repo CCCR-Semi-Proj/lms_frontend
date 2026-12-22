@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { BellRing } from 'lucide-react'
+import { Fragment } from 'react'
 import { adminApi } from '@/api/endpoints'
 import type { BoardState } from '@/api/types'
 import { BOARD_LABEL, BOARD_STYLE } from '@/components/status'
 import { Badge, Card, cn, Empty, ErrorBox, PageHeader, Spinner, Table, Td } from '@/components/ui'
 import { dateTime, pct, secondsAgo } from '@/lib/format'
+import { VISION_MODEL_REPORT as R } from './visionModelReport'
 
 const ORDER: BoardState[] = ['active', 'away', 'camera_error', 'inference_error', 'disconnected']
 
@@ -13,6 +15,7 @@ export function VisionPage() {
   if (q.isLoading) return <Spinner />
   if (q.error) return <ErrorBox error={q.error} />
   const b = q.data!
+  const activeClients = b.courses.reduce((n, c) => n + c.candidates.filter((x) => x.modelVersion === R.modelVersion).length, 0)
   return (
     <>
       <PageHeader
@@ -26,7 +29,7 @@ export function VisionPage() {
             <span className={cn('size-2.5 rounded-full', BOARD_STYLE[s].dot)} /> {BOARD_LABEL[s]}
           </span>
         ))}
-        <span className="text-slate-400">· 자리 비움 10초 · 추론 장애 15초 · 연결 끊김 30초 기준</span>
+        <span className="text-slate-400">· 자리 비움 10초 · 추론 장애 15초 · 연결 끊김 30초 기준 · 이석 확인 중·판정 보류는 자리 비움으로 세지 않음 · 자동 감점·실격 없음</span>
       </div>
 
       <div className="space-y-4">
@@ -58,7 +61,7 @@ export function VisionPage() {
                     <div className="mt-2 grid grid-cols-2 gap-x-2 text-[11px] text-slate-500">
                       <span>마지막 수신</span><span className="text-right">{secondsAgo(x.lastHeartbeatAt)}</span>
                       <span>마지막 추론</span><span className="text-right">{secondsAgo(x.lastInferenceAt)}</span>
-                      <span>모델</span><span className="text-right font-mono">{x.modelVersion.replace('yolo-nano-', '').toUpperCase()}</span>
+                      <span>모델</span><span className="text-right font-mono">{x.modelVersion ? x.modelVersion.replace(/^yolox?-nano-/, '').toUpperCase() : '-'}</span>
                       <span>FPS</span><span className="text-right">{x.fps}</span>
                     </div>
                     <div className="mt-1 truncate font-mono text-[9px] text-slate-400">{x.exam_session_id}</div>
@@ -91,23 +94,50 @@ export function VisionPage() {
             <div className="p-4"><Empty>실제 응시자의 상태 변경이 여기에 기록됩니다.</Empty></div>
           )}
         </Card>
-        <Card title="엣지 모델 현황 (PC CPU 측정값 예시)" bodyClassName="p-0">
-          <Table head={['모델', '크기', '지연', 'FPS', '메모리', '정밀도', '재현율', '놓친 착석', '사용 중']}>
-            {b.models.map((m) => (
-              <tr key={m.version}>
-                <Td><Badge tone={m.precision === 'INT8' ? 'violet' : 'blue'}>{m.precision}</Badge></Td>
-                <Td>{m.fileSizeMb}MB</Td>
-                <Td>{m.latencyMs}ms</Td>
-                <Td>{m.fps}</Td>
-                <Td>{m.memoryMb}MB</Td>
-                <Td>{pct(m.precisionMetric, 1)}</Td>
-                <Td>{pct(m.recall, 1)}</Td>
-                <Td>{m.missedSeated}</Td>
-                <Td>{m.activeClients}</Td>
-              </tr>
+        <Card title="엣지 모델 현황" bodyClassName="p-0">
+          <div className="space-y-3 p-4 text-xs text-slate-600">
+            <div>
+              <div className="font-semibold text-slate-800">{R.model}</div>
+              <div>{R.runtime} · {R.fileSizeMb} MB (sha256 {R.sha256Prefix}…)</div>
+              <div>{R.operating}</div>
+              <div className="mt-1">사용 중 응시자 {activeClients}명 (현재 이 모델 버전으로 보고하는 세션)</div>
+            </div>
+            {[R.photo, R.webcam, R.comparison].map((sec) => (
+              <div key={sec.title}>
+                <div className="mb-1 font-semibold text-slate-700">{sec.title}</div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
+                  {sec.rows.map((r) => (
+                    <Fragment key={r.label}>
+                      <dt className="text-slate-500">{r.label}</dt>
+                      <dd className="text-right font-medium text-slate-700">{r.value}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
+                <p className="mt-1 text-[11px] text-slate-400">{sec.note}</p>
+              </div>
             ))}
-          </Table>
-          <p className="px-4 py-2 text-[11px] text-slate-400">V-4 측정 결과가 나오면 실제 값으로 교체합니다. PC 결과로 Arm 보드 성능을 단정하지 않습니다.</p>
+            <p className="text-[11px] text-slate-400">{R.notMeasured} 이 PC 결과로 다른 PC·Arm 보드 성능을 단정하지 않습니다.</p>
+          </div>
+          {b.models.length > 0 && (
+            <>
+              <div className="border-t border-slate-100 px-4 pt-3 text-[11px] font-semibold text-slate-500">API 제공 값 (/admin/vision/board models){import.meta.env.VITE_API_MODE === 'mock' ? ' — 목 데이터 예시, 실측 아님' : ''}</div>
+              <Table head={['모델', '크기', '지연', 'FPS', '메모리', '정밀도', '재현율', '놓친 착석', '사용 중']}>
+                {b.models.map((m) => (
+                  <tr key={m.version}>
+                    <Td><Badge tone={m.precision === 'INT8' ? 'violet' : 'blue'}>{m.precision}</Badge></Td>
+                    <Td>{m.fileSizeMb}MB</Td>
+                    <Td>{m.latencyMs}ms</Td>
+                    <Td>{m.fps}</Td>
+                    <Td>{m.memoryMb}MB</Td>
+                    <Td>{pct(m.precisionMetric, 1)}</Td>
+                    <Td>{pct(m.recall, 1)}</Td>
+                    <Td>{m.missedSeated}</Td>
+                    <Td>{m.activeClients}</Td>
+                  </tr>
+                ))}
+              </Table>
+            </>
+          )}
         </Card>
       </div>
     </>
