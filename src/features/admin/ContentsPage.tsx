@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileJson, FolderPlus, Plus, RefreshCw, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { adminApi } from '@/api/endpoints'
-import type { AdminUnit, ContentDocument, ContentStatus, ImportSectionsRequest } from '@/api/types'
+import type { AdminUnit, ContentDocument, ContentStatus, Course, ImportSectionsRequest } from '@/api/types'
 import { Badge, Button, Card, cn, ErrorBox, Input, Label, Modal, PageHeader, Prose, Select, Spinner, Table, Td, Textarea } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 
@@ -30,6 +30,7 @@ type Tab = 'sections' | 'docs'
 
 export function ContentsPage() {
   const units = useQuery({ queryKey: ['admin', 'units'], queryFn: adminApi.units })
+  const courses = useQuery({ queryKey: ['admin', 'courses'], queryFn: adminApi.courses })
   const docs = useQuery({
     queryKey: ['admin', 'contents'],
     queryFn: adminApi.contents,
@@ -80,7 +81,7 @@ export function ContentsPage() {
 
           <div className="min-w-0 space-y-4">
             {creating ? (
-              <CreateUnit courseIds={courseIds} units={units.data ?? []} onCreated={(u) => { setSelected(u.id); setTab('sections'); setCreating(false) }} />
+              <CreateUnit courses={courses.data ?? []} coursesLoading={courses.isLoading} coursesError={courses.error} units={units.data ?? []} onCreated={(u) => { setSelected(u.id); setTab('sections'); setCreating(false) }} />
             ) : unit ? (
               <>
                 <UnitHeader unit={unit} />
@@ -137,9 +138,16 @@ function UnitHeader({ unit }: { unit: AdminUnit }) {
   )
 }
 
-function CreateUnit({ courseIds, units, onCreated }: { courseIds: string[]; units: AdminUnit[]; onCreated: (u: AdminUnit) => void }) {
+function CreateUnit({ courses, coursesLoading, coursesError, units, onCreated }: {
+  courses: Course[]
+  coursesLoading: boolean
+  coursesError: unknown
+  units: AdminUnit[]
+  onCreated: (u: AdminUnit) => void
+}) {
   const qc = useQueryClient()
-  const [courseId, setCourseId] = useState(courseIds[0] ?? '')
+  const [selectedCourseId, setCourseId] = useState('')
+  const courseId = selectedCourseId || courses[0]?.id || ''
   const [title, setTitle] = useState('')
   const [summary, setSummary] = useState('')
   const nextOrder = units.filter((u) => u.courseId === courseId).reduce((m, u) => Math.max(m, u.sortOrder), 0) + 1
@@ -155,9 +163,11 @@ function CreateUnit({ courseIds, units, onCreated }: { courseIds: string[]; unit
       <div className="max-w-md space-y-3">
         <div>
           <Label>과목</Label>
-          <Select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-            {courseIds.map((c) => <option key={c} value={c}>{c}</option>)}
+          <Select value={courseId} disabled={coursesLoading || !!coursesError || !courses.length} onChange={(e) => setCourseId(e.target.value)}>
+            {!courses.length && <option value="">{coursesLoading ? '과목을 불러오는 중' : '등록된 과목이 없습니다'}</option>}
+            {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
           </Select>
+          <ErrorBox error={coursesError} className="mt-2" />
         </div>
         <div>
           <Label>제목</Label>

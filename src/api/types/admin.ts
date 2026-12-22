@@ -21,6 +21,14 @@ export interface UpdateUserRequest {
   active?: boolean
 }
 
+export interface CreateUserRequest {
+  name: string
+  email: string
+  password: string
+  role: 'learner' | 'instructor'
+  courseIds: string[]
+}
+
 export interface RolePermission {
   role: Role
   apis: string[]
