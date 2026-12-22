@@ -34,6 +34,20 @@ export interface SubmitExamRequest {
   answers: Record<string, number>
 }
 
+/** 끝난 모의시험 한 건 (GET /exams/sessions). 문항별 결과는 GET /exams/sessions/{id}/result */
+export interface ExamSummary {
+  examSessionId: string
+  courseId: string
+  title: string
+  status: 'submitted' | 'expired'
+  startedAt: string
+  endsAt: string
+  /** expired면 null */
+  submittedAt: string | null
+  score: number
+  total: number
+}
+
 export interface ExamResult {
   examSessionId: string
   /** submitted: 학습자가 제출(시간 종료 시 자동 제출 포함) · expired: 제출 없이 시간이 끝나 서버가 닫음 */
