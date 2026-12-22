@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
 import { adminApi } from '@/api/endpoints'
-import type { Role } from '@/api/types'
-import { Badge, Card, ErrorBox, PageHeader, Select, Spinner, Table, Td } from '@/components/ui'
+import type { CreateUserRequest, Role } from '@/api/types'
+import { Badge, Button, Card, ErrorBox, Input, PageHeader, Select, Spinner, Table, Td } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 
 const ROLE: Record<Role, string> = { learner: '수강생', instructor: '강사', admin: '관리자' }
@@ -10,6 +11,31 @@ export function UsersPage() {
   const qc = useQueryClient()
   const users = useQuery({ queryKey: ['admin', 'users'], queryFn: adminApi.users })
   const perms = useQuery({ queryKey: ['admin', 'perms'], queryFn: adminApi.permissions })
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [role, setRole] = useState<CreateUserRequest['role']>('learner')
+  const [courseIds, setCourseIds] = useState('')
+  const [createdName, setCreatedName] = useState('')
+  const create = useMutation({
+    mutationFn: adminApi.createUser,
+    onSuccess: (created) => {
+      setCreatedName(created.name)
+      setName('')
+      setEmail('')
+      setPassword('')
+      setCourseIds('')
+      void qc.invalidateQueries({ queryKey: ['admin', 'users'] })
+    },
+  })
+  function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setCreatedName('')
+    create.mutate({
+      name: name.trim(), email: email.trim(), password, role,
+      courseIds: [...new Set(courseIds.split(',').map((id) => id.trim()).filter(Boolean))],
+    })
+  }
   const upd = useMutation({
     mutationFn: ({ id, role }: { id: string; role: Role }) => adminApi.updateUser(id, { role }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
@@ -18,6 +44,34 @@ export function UsersPage() {
   return (
     <>
       <PageHeader title="사용자·권한" desc="역할과 담당 과목은 서버에서 검사합니다. 변경 내역은 감사 로그에 남습니다." />
+      <Card title="계정 생성" className="mb-4">
+        <form onSubmit={createAccount} className="grid gap-4 md:grid-cols-2">
+          <label className="text-sm font-medium text-slate-700">이름
+            <Input className="mt-1" value={name} maxLength={200} required onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label className="text-sm font-medium text-slate-700">이메일
+            <Input className="mt-1" type="email" value={email} maxLength={254} required autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label className="text-sm font-medium text-slate-700">초기 비밀번호
+            <Input className="mt-1" type="password" value={password} maxLength={1024} required autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <label className="text-sm font-medium text-slate-700">역할
+            <Select className="mt-1" value={role} onChange={(e) => setRole(e.target.value as CreateUserRequest['role'])}>
+              <option value="learner">수강생</option>
+              <option value="instructor">강사</option>
+            </Select>
+          </label>
+          <label className="text-sm font-medium text-slate-700 md:col-span-2">과목 ID <span className="font-normal text-slate-500">선택 사항, 여러 개는 쉼표로 구분</span>
+            <Input className="mt-1" value={courseIds} placeholder="예: aws-saa-c03" onChange={(e) => setCourseIds(e.target.value)} />
+          </label>
+          <div className="md:col-span-2">
+            <Button type="submit" loading={create.isPending}>계정 생성</Button>
+            {createdName && <p role="status" className="mt-2 text-sm text-emerald-700">{createdName} 계정을 생성했습니다.</p>}
+            <ErrorBox error={create.error} className="mt-2" />
+          </div>
+        </form>
+      </Card>
+      <ErrorBox error={users.error} className="mb-4" />
       <Card title="계정" bodyClassName="p-0">
         <Table head={['이름', '이메일', '역할', '과목', '상태', '마지막 로그인']}>
           {users.data?.map((u) => (

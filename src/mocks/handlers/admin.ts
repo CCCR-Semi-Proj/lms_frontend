@@ -2,6 +2,7 @@ import type {
   AdminSection,
   AdminUnit,
   CreateUnitRequest,
+  CreateUserRequest,
   EvalDashboard,
   ImportSectionsRequest,
   ImportSectionsResult,
@@ -43,6 +44,25 @@ function tickContents(db: MockDb) {
 export const adminHandlers = [
   /* ---------- 사용자·권한 ---------- */
   route('get', '/admin/users', [...ADMIN], ({ db }) => db.users.map((u) => toAdminUser(db, u))),
+
+  route('post', '/admin/users', [...ADMIN], async ({ db, user, body, requestId }) => {
+    const req = await body<CreateUserRequest>()
+    const email = req.email?.trim()
+    const name = req.name?.trim()
+    if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !req.password || !['learner', 'instructor'].includes(req.role)) {
+      fail(400, 'INVALID_USER', '이름, 이메일, 비밀번호와 역할을 확인하세요.')
+    }
+    if (db.users.some((u) => u.email === email)) fail(409, 'EMAIL_ALREADY_EXISTS', '이미 사용 중인 이메일입니다.')
+    const courseIds = [...new Set(req.courseIds ?? [])].sort()
+    if (courseIds.some((id) => !COURSES.some((course) => course.id === id))) {
+      fail(400, 'INVALID_COURSE', '존재하는 과목만 지정할 수 있습니다.')
+    }
+    const id = `usr-${crypto.randomUUID()}`
+    db.users.push({ id, name, email, role: req.role, active: true, passwordHash: null })
+    db.memberships.push(...courseIds.map((courseId) => ({ userId: id, courseId })))
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'user.create', targetId: id, request_id: requestId, after: { role: req.role, active: true, courseIds } })
+    return toAdminUser(db, db.users[db.users.length - 1])
+  }),
 
   route('patch', '/admin/users/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
     const target = db.users.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '사용자가 없습니다.')
