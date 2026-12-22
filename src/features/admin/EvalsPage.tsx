@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { adminApi } from '@/api/endpoints'
-import type { TraceSpan } from '@/api/types'
-import { Badge, Card, cn, Empty, PageHeader, Spinner, Stat, Table, Td } from '@/components/ui'
+import type { TraceEvent } from '@/api/types'
+import { Badge, Card, cn, Empty, ErrorBox, PageHeader, Spinner, Stat, Table, Td } from '@/components/ui'
 import { dateTime, pct, usd } from '@/lib/format'
 
 export function EvalsPage() {
@@ -14,18 +14,19 @@ export function EvalsPage() {
   const trace = useQuery({ queryKey: ['admin', 'trace', selected], queryFn: () => adminApi.trace(selected!), enabled: !!selected })
 
   if (ev.isLoading) return <Spinner />
-  const d = ev.data!
+  if (!ev.data) return <ErrorBox error={ev.error} />
+  const d = ev.data
   const chart = d.rows.map((r) => ({ name: r.model.replace(/^(bedrock|openai)\//, ''), 정답률: +(r.accuracy * 100).toFixed(1), 근거일치: +(r.citationMatch * 100).toFixed(1) }))
 
   return (
     <>
-      <PageHeader title="모델 비교·트레이스" desc={`평가 문제 ${d.rows[0]?.questions ?? 0}개 · LiteLLM 경유 · 실행 ${dateTime(d.runAt)} (목 데이터)`} />
+      <PageHeader title="모델 비교·트레이스" desc={d.runAt ? `평가 문제 ${d.rows[0]?.questions ?? 0}개 · LiteLLM 경유 · 실행 ${dateTime(d.runAt)}` : '등록된 모델 평가 결과가 없습니다.'} />
 
       <div className="grid gap-3 md:grid-cols-6">
         <Stat label="오탐 판정 정확도" value={pct(d.harness.accuracy)} sub={`이벤트 ${d.harness.totalEvents}개 · 보류율 ${pct(d.harness.undecidedRate)}`} />
         <Stat label="오탐률" value={pct(d.harness.falsePositiveRate)} />
         <Stat label="미탐률" value={pct(d.harness.missRate)} />
-        <Stat label="놓친 위반 수" value={d.harness.missedViolations} tone={d.harness.missedViolations ? 'red' : 'green'} />
+        <Stat label="놓친 위반 수" value={d.harness.missedViolations ?? 'N/A'} tone={d.harness.missedViolations === null ? undefined : d.harness.missedViolations ? 'red' : 'green'} />
         <Stat label="성적 정정률" value={pct(d.appeals.correctionRate)} sub={`처리 완료 ${d.appeals.processed}건`} />
         <Stat label="AI·강사 일치율" value={pct(d.appeals.aiInstructorAgreement)} sub={d.appeals.processed ? '' : '분모 0 → N/A'} />
       </div>
@@ -72,13 +73,13 @@ export function EvalsPage() {
           {traces.data?.length ? (
             <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
               {traces.data.map((t) => (
-                <li key={t.request_id}>
+                <li key={`${t.request_id}:${t.trace_id}`}>
                   <button onClick={() => setSel(t.request_id)} className={cn('w-full px-4 py-2 text-left hover:bg-slate-50', selected === t.request_id && 'bg-brand-50')}>
                     <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium">{t.name}</span>
-                      <Badge tone={t.status === 'ok' ? 'green' : t.status === 'blocked' ? 'red' : 'amber'}>{t.status}</Badge>
+                      <span className="font-medium">{dateTime(t.updatedAt)}</span>
+                      <Badge>기록 {t.eventCount}건</Badge>
                     </div>
-                    <div className="font-mono text-[10px] text-slate-400">{t.request_id} · {t.durationMs}ms · {dateTime(t.createdAt)}</div>
+                    <div className="font-mono text-[10px] text-slate-400">{t.request_id}</div>
                   </button>
                 </li>
               ))}
@@ -93,11 +94,21 @@ export function EvalsPage() {
               <div className="mb-3 flex flex-wrap gap-x-3 font-mono text-[11px] text-slate-500">
                 <span>request_id={trace.data.request_id}</span>
                 <span>trace_id={trace.data.trace_id.slice(0, 16)}</span>
-                <span>thread_id={trace.data.thread_id}</span>
-                <span>user_id={trace.data.user_id}</span>
               </div>
-              <Waterfall spans={trace.data.spans} total={trace.data.durationMs} />
+              <Table head={['시각', '종류', '이름', '상태', '소요 시간']}>
+                {trace.data.events.map((e, i) => (
+                  <tr key={i}>
+                    <Td className="whitespace-nowrap text-xs">{dateTime(e.createdAt)}</Td>
+                    <Td className="whitespace-nowrap">{KIND_LABEL[e.kind]}</Td>
+                    <Td className="font-mono text-xs">{e.name}</Td>
+                    <Td>{e.status ? <Badge tone={e.status === 'blocked' ? 'red' : 'gray'}>{e.status}</Badge> : '-'}</Td>
+                    <Td className="whitespace-nowrap">{e.durationMs === null ? '-' : `${e.durationMs}ms`}</Td>
+                  </tr>
+                ))}
+              </Table>
             </>
+          ) : trace.error ? (
+            <ErrorBox error={trace.error} />
           ) : (
             <Empty>요청을 선택하세요.</Empty>
           )}
@@ -107,33 +118,9 @@ export function EvalsPage() {
   )
 }
 
-const KIND_COLOR: Record<TraceSpan['kind'], string> = {
-  http: 'bg-slate-400',
-  node: 'bg-sky-500',
-  tool: 'bg-teal-500',
-  llm: 'bg-brand-500',
-  harness: 'bg-violet-500',
-  db: 'bg-amber-500',
-}
-
-function Waterfall({ spans, total }: { spans: TraceSpan[]; total: number }) {
-  return (
-    <div className="space-y-1">
-      {spans.map((s) => (
-        <div key={s.spanId} className="grid grid-cols-[240px_minmax(0,1fr)_60px] items-center gap-2 text-xs">
-          <div className="truncate font-mono" title={JSON.stringify(s.attributes)}>
-            {s.status === 'blocked' && <span className="mr-1 text-rose-600">⛔</span>}
-            {s.name}
-          </div>
-          <div className="relative h-4 rounded bg-slate-100">
-            <div
-              className={cn('absolute h-4 rounded', s.status === 'blocked' ? 'bg-rose-500' : KIND_COLOR[s.kind])}
-              style={{ left: `${(s.startMs / total) * 100}%`, width: `${Math.max(0.8, (s.durationMs / total) * 100)}%` }}
-            />
-          </div>
-          <div className="text-right text-slate-500">{s.durationMs}ms</div>
-        </div>
-      ))}
-    </div>
-  )
+const KIND_LABEL: Record<TraceEvent['kind'], string> = {
+  tutor_turn: '튜터 응답',
+  model_call: '모델 호출',
+  harness_check: '하네스 검사',
+  audit: '감사 기록',
 }

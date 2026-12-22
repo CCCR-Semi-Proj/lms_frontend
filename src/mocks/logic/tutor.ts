@@ -2,10 +2,10 @@
  * 목 튜터 + 하네스. 실제로는 LangGraph 그래프(라우터 → MCP 학습 이력 → RAG 검색 → LiteLLM → 관문)가 수행한다.
  * 여기서는 흐름과 데이터 형식을 확인할 수 있도록 키워드 검색과 규칙 매칭으로 흉내 낸다.
  */
-import type { AdminUser, BlockInfo, Citation, TraceSpan, TutorAskRequest, TutorResponse } from '@/api/types'
+import type { AdminUser, BlockInfo, Citation, TutorAskRequest, TutorResponse } from '@/api/types'
 import { UNITS } from '../db/content'
 import { findQuestion } from '../db/questionBank'
-import { nextId, now, type MockDb } from '../db'
+import { nextId, now, type MockDb, type MockSpan } from '../db'
 
 const STOP = new Set([
   '무엇', '뭐', '뭔가요', '무엇인가요', '어떻게', '왜', '설명', '설명해', '알려', '알려줘', '주세요', '인가요', '되나요',
@@ -133,9 +133,9 @@ export function runTutor(db: MockDb, user: Pick<AdminUser, 'id'>, req: TutorAskR
   const request_id = opts.requestId ?? 'req_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16)
   const trace_id = crypto.randomUUID().replace(/-/g, '')
   const thread_id = req.threadId ?? 'thr_' + crypto.randomUUID().slice(0, 8)
-  const spans: TraceSpan[] = []
+  const spans: MockSpan[] = []
   let t = 0
-  const span = (name: string, kind: TraceSpan['kind'], dur: number, status: TraceSpan['status'] = 'ok', attributes: TraceSpan['attributes'] = {}) => {
+  const span = (name: string, kind: MockSpan['kind'], dur: number, status: MockSpan['status'] = 'ok', attributes: MockSpan['attributes'] = {}) => {
     spans.push({ spanId: `sp${spans.length + 1}`, parentId: spans.length ? 'sp1' : undefined, name, kind, startMs: t, durationMs: dur, status, attributes })
     t += dur
   }
@@ -283,7 +283,7 @@ export function runTutor(db: MockDb, user: Pick<AdminUser, 'id'>, req: TutorAskR
 
 function saveTrace(
   db: MockDb,
-  t: { request_id: string; trace_id: string; thread_id: string; user_id: string; name: string; status: 'ok' | 'blocked' | 'error'; spans: TraceSpan[] },
+  t: { request_id: string; trace_id: string; thread_id: string; user_id: string; name: string; status: 'ok' | 'blocked' | 'error'; spans: MockSpan[] },
 ) {
   const durationMs = t.spans.reduce((s, x) => Math.max(s, x.startMs + x.durationMs), 0)
   db.traces.unshift({ ...t, durationMs, createdAt: now() })

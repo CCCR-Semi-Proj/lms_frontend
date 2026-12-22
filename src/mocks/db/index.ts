@@ -20,13 +20,34 @@ import type {
   ModelSettings,
   QuizAttempt,
   SecurityIncident,
-  TraceDetail,
   TutorMode,
   VisionEvent,
 } from '@/api/types'
 import { UNITS } from './content'
 import { ESSAY_QUESTIONS } from './questionBank'
 import { gradeStrict, essayToQuestion, reviewLenient } from '../logic/grading'
+
+/** 목 튜터가 남기는 실행 기록. API로는 TraceDetail로 바꿔 내보낸다 */
+export interface MockSpan {
+  spanId: string
+  parentId?: string
+  name: string
+  kind: 'node' | 'tool' | 'llm' | 'harness' | 'db' | 'http'
+  startMs: number
+  durationMs: number
+  status: 'ok' | 'blocked' | 'error'
+  attributes: Record<string, string | number>
+}
+
+export interface MockTrace {
+  request_id: string
+  trace_id: string
+  name: string
+  status: 'ok' | 'blocked' | 'error'
+  durationMs: number
+  createdAt: string
+  spans: MockSpan[]
+}
 
 /** ERD: USERS (courseIds는 COURSE_MEMBERSHIPS에서 계산) */
 export type UserRow = Omit<AdminUser, 'courseIds'> & { passwordHash: string | null }
@@ -131,7 +152,7 @@ export interface MockDb {
   visionEvents: VisionEvent[]
   contents: (ContentDocument & { processingUntil?: number })[]
   audit: AuditLog[]
-  traces: TraceDetail[]
+  traces: MockTrace[]
   incidents: SecurityIncident[]
   modelSettings: ModelSettings
   usage: Record<string, { date: string; tokens: number; costUsd: number }>

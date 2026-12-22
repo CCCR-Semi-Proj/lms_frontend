@@ -911,9 +911,9 @@ GET `/admin/audit-logs` (최근 200건, 최신순)
 | API | 용도 | 출처 |
 | --- | --- | --- |
 | GET `/admin/evals/dashboard` | 모델 비교, 오탐 판정 정확도, 이의신청 지표 대시보드 데이터. | 모델 비교 행·하네스 판정 지표는 **평가 결과 저장소**(ERD에 없음, 12장 참고). 이의신청 지표(처리 건수·정정률·AI·강사 일치율)는 APPEALS로 계산 |
-| GET `/admin/traces`, `/admin/traces/{requestId}` | 최근 요청의 트레이스 목록과, 요청 하나의 실행 경로 | OpenTelemetry 백엔드(Tempo 등) 조회 결과를 변환. Grafana 링크로 대신해도 된다 |
+| GET `/admin/traces`, `/admin/traces/{requestId}` | 최근 요청의 트레이스 목록과, 요청 하나의 기록 | TUTOR_TURNS·LLM_USAGE·HARNESS_EVENTS·AUDIT_LOGS를 `request_id`·`trace_id`로 묶는다 |
 
-응답 형태는 이전과 같다(`EvalDashboard`, `TraceSummary[]`, `TraceDetail`). 비율은 0~1, 분모가 0이면 `null`.
+`TraceSummary`는 `request_id, trace_id, startedAt, updatedAt, eventCount, grafanaUrl`이고, `TraceDetail`은 여기에 `events[{ kind, name, status, createdAt, durationMs }]`를 더한다. 평가 결과가 없으면 `EvalDashboard`의 `runAt`과 하네스 지표는 `null`이다. 비율은 0~1, 분모가 0이면 `null`.
 
 ### 10.7 시스템 상태 (DB 밖)
 
