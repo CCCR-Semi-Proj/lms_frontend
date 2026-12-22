@@ -39,10 +39,6 @@ export function UsersPage() {
       courseIds,
     })
   }
-  const upd = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: Role }) => adminApi.updateUser(id, { role }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
-  })
   if (users.isLoading) return <Spinner />
   return (
     <>
@@ -98,20 +94,13 @@ export function UsersPage() {
             <tr key={u.id}>
               <Td className="font-medium">{u.name}</Td>
               <Td className="text-slate-500">{u.email}</Td>
-              <Td>
-                <Select className="w-28 py-1" value={u.role} onChange={(e) => upd.mutate({ id: u.id, role: e.target.value as Role })}>
-                  {Object.entries(ROLE).map(([k, v]) => (
-                    <option key={k} value={k}>{v}</option>
-                  ))}
-                </Select>
-              </Td>
+              <Td>{ROLE[u.role]}</Td>
               <Td>{u.courseIds.map((c) => <Badge key={c} className="mr-1">{c}</Badge>)}</Td>
               <Td>{u.active ? <Badge tone="green">활성</Badge> : <Badge>비활성</Badge>}</Td>
               <Td className="text-xs text-slate-500">{dateTime(u.lastLoginAt)}</Td>
             </tr>
           ))}
         </Table>
-        <ErrorBox error={upd.error} className="m-3" />
       </Card>
       <Card title="역할별 API·MCP 도구 권한" className="mt-4">
         <div className="grid gap-3 md:grid-cols-3">
