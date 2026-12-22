@@ -859,9 +859,11 @@ GET `/admin/models/settings`
   "configVersion": 3,
   "features": [
     { "feature": "tutor", "label": "AI 튜터", "model": "bedrock/claude-sonnet" },
+    { "feature": "tutor_rewrite", "label": "튜터 질문 재작성", "model": "bedrock/claude-haiku" },
+    { "feature": "tutor_rerank", "label": "튜터 근거 재정렬", "model": "bedrock/claude-haiku" },
     { "feature": "grader", "label": "서술형 채점·재평가", "model": "bedrock/claude-sonnet" },
     { "feature": "fp_judge", "label": "오탐 판정", "model": "bedrock/claude-haiku" },
-    { "feature": "quiz_gen", "label": "문항 출제", "model": "bedrock/claude-haiku" }
+    { "feature": "quiz_gen", "label": "문항 출제", "model": null }
   ],
   "availableModels": [{ "id": "bedrock/claude-sonnet", "provider": "bedrock", "inputPer1k": 0.003, "outputPer1k": 0.015 }],
   "perLearnerDailyTokenLimit": 50000,
@@ -873,7 +875,7 @@ GET `/admin/models/settings`
 | 필드 | ERD |
 | --- | --- |
 | `configVersion`, `perLearnerDailyTokenLimit`, `dailyBudgetUsd` | 최신 MODEL_CONFIGS |
-| `features` | 그 버전의 FEATURE_MODELS |
+| `features` | 기능 전체(6개)를 항상 내려준다. 그 버전의 FEATURE_MODELS에 행이 없는 기능은 `model: null`(아직 선택 안 함) |
 | `availableModels` | LLM_MODELS (`input_per_1k_usd`, `output_per_1k_usd`) |
 | `todaySpendUsd` (계산) | 오늘 LLM_USAGE `cost_usd` 합 |
 

@@ -293,6 +293,8 @@ function seed(): MockDb {
   const modelSettings: ModelSettings = {
     features: [
       { feature: 'tutor', label: 'AI 튜터', model: 'bedrock/claude-sonnet' },
+      { feature: 'tutor_rewrite', label: '튜터 질문 재작성', model: 'bedrock/claude-haiku' },
+      { feature: 'tutor_rerank', label: '튜터 근거 재정렬', model: 'bedrock/claude-haiku' },
       { feature: 'grader', label: '서술형 채점·재평가', model: 'bedrock/claude-sonnet' },
       { feature: 'fp_judge', label: '오탐 판정', model: 'bedrock/claude-haiku' },
       { feature: 'quiz_gen', label: '문항 출제', model: 'bedrock/claude-haiku' },

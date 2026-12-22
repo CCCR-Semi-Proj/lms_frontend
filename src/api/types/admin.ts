@@ -171,10 +171,11 @@ export interface SecurityIncident {
 }
 
 /* ---------- 모델·비용 ---------- */
-export type LlmFeature = 'tutor' | 'grader' | 'fp_judge' | 'quiz_gen'
+export type LlmFeature = 'tutor' | 'tutor_rewrite' | 'tutor_rerank' | 'grader' | 'fp_judge' | 'quiz_gen'
 
 export interface ModelSettings {
-  features: { feature: LlmFeature; label: string; model: string }[]
+  // 서버는 기능 전체를 내려준다. 아직 모델을 고르지 않은 기능은 model이 null이다.
+  features: { feature: LlmFeature; label: string; model: string | null }[]
   availableModels: { id: string; provider: 'bedrock' | 'openai'; inputPer1k: number; outputPer1k: number }[]
   perLearnerDailyTokenLimit: number
   dailyBudgetUsd: number

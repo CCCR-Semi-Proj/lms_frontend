@@ -141,7 +141,7 @@ export function runTutor(db: MockDb, user: Pick<AdminUser, 'id'>, req: TutorAskR
   }
   span('api.tutor.ask', 'http', 4, 'ok', { user_id: user.id, request_id, thread_id })
 
-  const model = db.modelSettings.features.find((f) => f.feature === 'tutor')!.model
+  const model = db.modelSettings.features.find((f) => f.feature === 'tutor')!.model!
   const turnId = nextId(db, 'turn')
   // H-3 호출 전: 개인정보 마스킹. 저장·모델 전달에는 마스킹한 질문(safe_message)만 쓴다
   let message = req.message

@@ -35,7 +35,8 @@ export function ModelsPage() {
             {s.features.map((f) => (
               <div key={f.feature} className="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-3">
                 <span className="text-sm font-medium">{f.label}</span>
-                <Select value={f.model} onChange={(e) => upd.mutate({ features: [{ feature: f.feature as LlmFeature, model: e.target.value }] })}>
+                <Select value={f.model ?? ''} onChange={(e) => upd.mutate({ features: [{ feature: f.feature as LlmFeature, model: e.target.value }] })}>
+                  {f.model === null && <option value="" disabled>선택 안 함</option>}
                   {s.availableModels.map((m) => (
                     <option key={m.id} value={m.id}>{m.id} {m.provider === 'openai' ? '(비교용)' : ''}</option>
                   ))}
