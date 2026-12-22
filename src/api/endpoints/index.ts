@@ -85,7 +85,13 @@ export const adminApi = {
   importSections: (unitId: string, body: T.ImportSectionsRequest) =>
     api.post<T.ImportSectionsResult>(`/admin/units/${unitId}/sections:import`, body),
   contents: () => api.get<T.ContentDocument[]>('/admin/contents'),
-  upload: (body: T.UploadContentRequest) => api.post<T.ContentDocument>('/admin/contents', body),
+  upload: (req: T.UploadContentRequest) => {
+    const form = new FormData()
+    form.append('file', req.file)
+    form.append('unitId', req.unitId)
+    if (req.title) form.append('title', req.title)
+    return api.post<T.ContentDocument>('/admin/contents', form)
+  },
   reprocess: (docId: string) => api.post<T.ContentDocument>(`/admin/contents/${docId}/reprocess`),
 
   rules: () => api.get<T.HarnessRule[]>('/admin/harness/rules'),

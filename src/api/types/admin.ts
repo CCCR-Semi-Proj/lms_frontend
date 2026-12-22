@@ -35,7 +35,7 @@ export interface RolePermission {
 }
 
 /* ---------- 콘텐츠 ---------- */
-export type ContentStatus = 'uploaded' | 'processing' | 'completed' | 'failed'
+export type ContentStatus = 'uploaded' | 'pending' | 'processing' | 'completed' | 'failed'
 
 /** 문서 버전 한 건 (ERD: DOCUMENTS + DOCUMENT_VERSIONS, chunkCount = DOCUMENT_CHUNKS 수) */
 export interface ContentDocument {
@@ -54,10 +54,12 @@ export interface ContentDocument {
   updatedAt: ISODateString
 }
 
+/** multipart/form-data로 보낸다. .pdf·.md·.markdown, 최대 10 MiB(마크다운은 UTF-8, 500,000자 이하) */
 export interface UploadContentRequest {
-  fileName: string
-  title: string
+  file: File
   unitId: string
+  /** 생략하면 서버가 파일 이름을 쓴다 */
+  title?: string
 }
 
 /** POST /admin/units */
