@@ -9,7 +9,7 @@ import { dateTime, pct, secondsAgo } from '@/lib/format'
 const ORDER: BoardState[] = ['active', 'away', 'camera_error', 'inference_error', 'disconnected']
 
 export function VisionPage() {
-  const q = useQuery({ queryKey: ['admin', 'vision'], queryFn: adminApi.visionBoard, refetchInterval: 5_000 })
+  const q = useQuery({ queryKey: ['admin', 'vision'], queryFn: adminApi.visionBoard, refetchInterval: 2_000 })
   if (q.isLoading) return <Spinner />
   if (q.error) return <ErrorBox error={q.error} />
   const b = q.data!
