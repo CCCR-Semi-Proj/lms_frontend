@@ -13,7 +13,6 @@ import type {
   UpdateModelSettingsRequest,
   UpdateRuleRequest,
   UpdateUserRequest,
-  UploadContentRequest,
 } from '@/api/types'
 import { COURSES, UNITS } from '../db/content'
 import { addAudit, courseIdsOf, now, toAdminUser, type MockDb, type MockTrace } from '../db'
@@ -182,11 +181,14 @@ export const adminHandlers = [
     return db.contents.map(({ processingUntil: _p, ...d }) => d)
   }, { latency: [80, 160] }),
 
-  route('post', '/admin/contents', [...ADMIN], async ({ db, user, body, requestId }) => {
-    const req = await body<UploadContentRequest>()
+  route('post', '/admin/contents', [...ADMIN], async ({ db, user, request, requestId }) => {
+    const form = await request.formData()
+    const file = form.get('file')
+    const req = { unitId: String(form.get('unitId') ?? ''), title: String(form.get('title') ?? ''), fileName: file instanceof File ? file.name : '', size: file instanceof File ? file.size : 0 }
     const unit = UNITS.find((u) => u.id === req.unitId) ?? fail(400, 'INVALID_UNIT', '단원을 선택하세요.')
     if (!req.fileName?.trim()) fail(400, 'EMPTY_FILE', '파일명을 입력하세요.')
-    if (!req.body?.trim()) fail(400, 'EMPTY_FILE', '문서 본문이 비어 있습니다.')
+    if (!/\.(pdf|md|markdown)$/i.test(req.fileName)) fail(400, 'INVALID_CONTENT', '.pdf, .md, .markdown 파일만 올릴 수 있습니다.')
+    if (req.size > 10 * 1024 * 1024) fail(400, 'INVALID_CONTENT', '파일은 10 MiB 이하여야 합니다.')
     const docId = 'doc-' + req.fileName.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
     const prev = db.contents.filter((c) => c.docId === docId)
     const version = prev.length ? Math.max(...prev.map((p) => p.version)) + 1 : 1

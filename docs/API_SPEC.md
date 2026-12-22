@@ -796,7 +796,7 @@ v1은 계정을 DB 초기화로 넣고, 계정 생성 API는 두지 않는다.
 | GET `/admin/units/{id}/sections` | 관리자 화면에서 한 단원의 섹션을 순서대로 확인한다(학습자용 `GET /units/{unitId}`는 수강생 전용이라 관리자가 쓰지 못한다). | — | `{ id, key, sortOrder, title, kind, body }[]`. 단원이 없으면 `404` |
 | POST `/admin/units/{id}/sections:import` | 섹션을 JSON으로 한꺼번에 등록한다. 같은 `key`는 수정, 없는 `key`는 추가한다. 삭제는 하지 않는다. | `{ sections: { key, title, kind, body }[] }` | `{ created, updated }`. 감사 `section.import` |
 | GET `/admin/contents` | 업로드한 학습 자료의 버전별 처리 상태(청크 수, 오류, 시도 횟수). | — | `ContentDocument[]` (문서 버전 단위) |
-| POST `/admin/contents` | 학습 자료를 등록하고 전처리·임베딩을 시작한다. | `{ fileName, title?, unitId, body }` (`body`는 문서 본문 문자열, 최대 500,000자. 서버가 S3에 `raw/{unitId}/{docId}.md`로 저장) | `ContentDocument` (`pending`). 감사 `content.upload`. 오류 `400 EMPTY_FILE`·`400 INVALID_UNIT`·`503 CONTENT_STORAGE_UNAVAILABLE` |
+| POST `/admin/contents` | 학습 자료 파일을 올리면 원본을 S3에 저장하고 처리를 대기열에 등록한다. | `multipart/form-data`: `file`(.pdf·.md·.markdown, 최대 10 MiB, Markdown은 UTF-8 500,000자 이하), `unitId`, `title?`(생략하면 파일명) | `ContentDocument` (`pending`). 감사 `content.upload`. 오류 `400 INVALID_CONTENT`·`400 EMPTY_FILE`·`400 INVALID_UNIT`·`409 AMBIGUOUS_DOCUMENT`·`503 CONTENT_STORAGE_UNAVAILABLE`. 같은 단원에 같은 파일명이면 새 버전. 텍스트가 없는 PDF(이미지)는 처리에서 `failed` |
 | POST `/admin/contents/{docId}/reprocess` | 처리에 실패한 자료를 다시 처리한다. | — | `ContentDocument` (`attempts + 1`). 감사 `content.reprocess` |
 
 ```json

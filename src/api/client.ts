@@ -58,7 +58,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   }
   const token = tokenProvider()
   if (token) headers.Authorization = `Bearer ${token}`
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  // FormData는 브라우저가 boundary가 든 Content-Type을 직접 붙인다
+  const isForm = opts.body instanceof FormData
+  if (opts.body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey
 
   let res: Response
@@ -66,7 +68,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     res = await fetch(url, {
       method: opts.method ?? 'GET',
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
       signal: opts.signal,
     })
   } catch (e) {

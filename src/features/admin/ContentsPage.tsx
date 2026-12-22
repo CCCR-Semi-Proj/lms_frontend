@@ -14,8 +14,8 @@ const STATUS: Record<ContentStatus, [string, 'gray' | 'blue' | 'green' | 'red']>
   failed: ['실패', 'red'],
 }
 
-// 서버(RegisterContent.body)의 길이 상한
-const MAX_BODY_CHARS = 500_000
+// 서버가 받는 파일 크기 상한(10 MiB). Markdown 본문 길이(50만 자)는 서버가 검사한다.
+const MAX_FILE_BYTES = 10 * 1024 * 1024
 
 const KIND: Record<string, string> = { lesson: '강의', lab: '실습', reference: '참고' }
 
@@ -270,16 +270,14 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
 
 function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: ContentDocument[]; loading: boolean; onRefresh: () => void }) {
   const qc = useQueryClient()
-  const [file, setFile] = useState('')
-  const [fileBody, setFileBody] = useState('')
+  const [file, setFile] = useState<File | null>(null)
   const [fileError, setFileError] = useState('')
   const [fileKey, setFileKey] = useState(0)
   const [title, setTitle] = useState('')
   const upload = useMutation({
-    mutationFn: () => adminApi.upload({ fileName: file, title, unitId: unit.id, body: fileBody }),
+    mutationFn: () => adminApi.upload({ file: file!, title: title.trim() || undefined, unitId: unit.id }),
     onSuccess: () => {
-      setFile('')
-      setFileBody('')
+      setFile(null)
       setFileKey((k) => k + 1) // 파일 입력 칸을 비운다
       setTitle('')
       qc.invalidateQueries({ queryKey: ['admin', 'contents'] })
@@ -291,17 +289,14 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'contents'] }),
   })
 
-  async function pickFile(f: File | undefined) {
-    setFile('')
-    setFileBody('')
+  function pickFile(f: File | undefined) {
+    setFile(null)
     setFileError('')
     if (!f) return
-    if (!/\.(md|markdown|txt)$/i.test(f.name)) return setFileError('.md, .markdown, .txt 파일만 올릴 수 있습니다.')
-    const text = await f.text()
-    if (!text.trim()) return setFileError('문서 본문이 비어 있습니다.')
-    if (text.length > MAX_BODY_CHARS) return setFileError(`본문은 ${MAX_BODY_CHARS.toLocaleString()}자 이하여야 합니다. (현재 ${text.length.toLocaleString()}자)`)
-    setFile(f.name)
-    setFileBody(text)
+    if (!/\.(pdf|md|markdown)$/i.test(f.name)) return setFileError('.pdf, .md, .markdown 파일만 올릴 수 있습니다.')
+    if (f.size === 0) return setFileError('빈 파일입니다.')
+    if (f.size > MAX_FILE_BYTES) return setFileError(`파일은 10 MiB 이하여야 합니다. (현재 ${(f.size / 1024 / 1024).toFixed(1)} MiB)`)
+    setFile(f)
   }
 
   return (
@@ -337,8 +332,8 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
         <div className="space-y-3">
           <div>
             <Label>파일</Label>
-            <Input key={fileKey} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" onChange={(e) => pickFile(e.target.files?.[0])} />
-            <p className="mt-1 text-[11px] text-slate-400">마크다운·텍스트 파일(.md, .markdown, .txt)만 올릴 수 있습니다. 본문은 최대 {MAX_BODY_CHARS.toLocaleString()}자입니다.</p>
+            <Input key={fileKey} type="file" accept=".pdf,.md,.markdown,application/pdf,text/markdown" onChange={(e) => pickFile(e.target.files?.[0])} />
+            <p className="mt-1 text-[11px] text-slate-400">PDF·Markdown(.pdf, .md, .markdown) 파일을 최대 10 MiB까지 올릴 수 있습니다. Markdown은 UTF-8이어야 합니다. 이미지로만 된 PDF는 텍스트를 추출하지 못해 처리에 실패합니다.</p>
             {fileError && <p className="mt-1 text-[11px] text-rose-600">{fileError}</p>}
           </div>
           <div>
