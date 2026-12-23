@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, FileJson, FolderPlus, Plus, RefreshCw, Upload } from 'lucide-react'
+import { FileJson, FolderPlus, Plus, RefreshCw, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { adminApi } from '@/api/endpoints'
 import type { AdminUnit, ContentDocument, ContentStatus, Course, ImportSectionsRequest } from '@/api/types'
@@ -67,7 +67,7 @@ export function ContentsPage() {
                       <button
                         key={u.id}
                         onClick={() => { setSelected(u.id); setCreating(false) }}
-                        className={cn('flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-2 text-left hover:bg-slate-50', unit?.id === u.id && !creating && 'bg-brand-50 ring-1 ring-brand-200')}
+                        className={cn('flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-2 text-left', unit?.id === u.id && !creating ? 'bg-brand-50 ring-1 ring-inset ring-brand-500' : 'hover:bg-slate-200')}
                       >
                         <span className="text-sm font-medium text-slate-800">{u.sortOrder}. {u.title}</span>
                         <span className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
@@ -281,8 +281,8 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
 function QuestionsTab({ unit }: { unit: AdminUnit }) {
   const qc = useQueryClient()
   const questions = useQuery({ queryKey: ['admin', 'questions', unit.id], queryFn: () => adminApi.unitQuestions(unit.id) })
-  const [expanded, setExpanded] = useState(true)
   const [selectedQuestion, setSelectedQuestion] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const [json, setJson] = useState('')
   const [parseError, setParseError] = useState('')
   const refresh = () => {
@@ -309,8 +309,8 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
   return (
     <div className="space-y-4">
     {selectedQuestion && <QuestionDetail unitId={unit.id} questionId={selectedQuestion} onClose={() => setSelectedQuestion(null)} />}
-    <Card title="문제 목록" bodyClassName="p-0" actions={<Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls="unit-question-list" onClick={() => setExpanded((v) => !v)}>{expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{expanded ? '접기' : '펼치기'}</Button>}>
-      {expanded && <div id="unit-question-list">
+    <Card title="문제 목록" bodyClassName="p-0" actions={<Button size="sm" variant="secondary" onClick={() => { importQuestions.reset(); setParseError(''); setOpen(true) }}><FileJson className="size-3.5" /> JSON으로 일괄 등록</Button>}>
+      <div id="unit-question-list">
       <p className="px-4 pt-4 text-xs text-slate-500">활성 문제만 새 단원 문제와 모의시험에 출제됩니다. 삭제한 문제의 기존 풀이 이력은 유지됩니다.</p>
       <ErrorBox error={questions.error} className="m-4" />
       <ErrorBox error={deactivate.error} className="m-4" />
@@ -329,20 +329,20 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
           ))}
         </ul>
       ) : !questions.error && <p className="p-4 text-sm text-slate-500">등록된 문제가 없습니다.</p>}
-      </div>}
+      </div>
     </Card>
-    <Card title="단원 문제 JSON 일괄 등록">
-      <div className="space-y-3">
+    <Modal open={open} onClose={() => setOpen(false)} title={<span className="flex items-center gap-1.5"><FileJson className="size-4" /> 단원 문제 일괄 등록 (JSON) · {unit.title}</span>} width="max-w-2xl">
+      <div className="max-h-[70vh] space-y-3 overflow-y-auto">
         <div className="flex items-center justify-between"><Label>JSON 파일 또는 붙여넣기</Label><button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setJson(sample)}>예시 넣기</button></div>
         <Input type="file" accept=".json,application/json" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { try { setJson(await file.text()); setParseError('') } catch { setParseError('파일을 읽지 못했습니다.') } } }} />
-        <Textarea rows={16} value={json} onChange={(e) => setJson(e.target.value)} className="font-mono text-xs" placeholder="[ { ... } ]" />
+        <Textarea rows={12} value={json} onChange={(e) => setJson(e.target.value)} className="font-mono text-xs" placeholder={sample} />
         <p className="text-xs text-slate-500">문제 ID는 전체 단원에서 고유해야 합니다. 기존 ID가 있으면 전체 등록이 취소됩니다. 객관식 정답 번호는 0부터 시작합니다. 활성 객관식은 모의시험에도 출제될 수 있습니다.</p>
         {parseError && <p className="text-xs text-rose-600">{parseError}</p>}
         <ErrorBox error={importQuestions.error} />
         {importQuestions.data && <p className="text-xs text-emerald-700">문제 {importQuestions.data.created}개를 등록했습니다.</p>}
-        <Button disabled={!json.trim()} loading={importQuestions.isPending} onClick={run}>문제 등록</Button>
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setOpen(false)}>닫기</Button><Button disabled={!json.trim()} loading={importQuestions.isPending} onClick={run}>문제 등록</Button></div>
       </div>
-    </Card>
+    </Modal>
     </div>
   )
 }
