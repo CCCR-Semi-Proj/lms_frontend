@@ -96,7 +96,7 @@ export function SystemPage() {
       </div>
 
       <h2 className="mb-2 mt-6 text-sm font-semibold text-slate-700">서비스</h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2">
         {s.services.map((svc) => (
           <ServiceCard key={svc.name} svc={svc} />
         ))}
@@ -122,18 +122,14 @@ function ServiceCard({ svc }: { svc: Service }) {
         </div>
       </div>
 
-      <ul className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+      <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
         {svc.pods.map((p) => (
-          <li key={p.name} className="text-xs">
-            <div className="flex items-center gap-1.5">
-              <span className={cn('size-2 shrink-0 rounded-full', p.status === 'Running' ? 'bg-emerald-500' : 'bg-rose-500')} />
-              <span className="min-w-0 truncate font-mono text-slate-700" title={p.name}>{p.name}</span>
-              <Badge tone={p.status === 'Running' ? 'green' : 'amber'} className="ml-auto">{p.status}</Badge>
-            </div>
-            <div className="ml-3.5 mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-              <span className="rounded bg-slate-100 px-1.5 py-px font-semibold text-slate-600" title={p.az}>{shortAz(p.az)}</span>
-              <span className="truncate font-mono">{p.node}</span>
-            </div>
+          <li key={p.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
+            <span className={cn('size-2 shrink-0 rounded-full', p.status === 'Running' ? 'bg-emerald-500' : 'bg-rose-500')} />
+            <span className="min-w-0 flex-1 truncate font-mono text-sm text-slate-800" title={p.name}>{p.name}</span>
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600" title={p.az}>{shortAz(p.az)}</span>
+            <span className="font-mono text-slate-400">{p.node}</span>
+            <Badge tone={p.status === 'Running' ? 'green' : 'amber'}>{p.status}</Badge>
           </li>
         ))}
       </ul>
