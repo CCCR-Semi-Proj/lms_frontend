@@ -5,8 +5,8 @@ import { useRef, useState } from 'react'
 import { newIdempotencyKey } from '@/api/client'
 import { hitlApi } from '@/api/endpoints'
 import type { Appeal, BlockReport } from '@/api/types'
-import { AiLabelBadge, AppealStatusBadge, ReportStatusBadge } from '@/components/status'
-import { Badge, Button, Card, cn, ErrorBox, ReceiptNo, Label, Modal, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
+import { AppealStatusBadge, ReportStatusBadge } from '@/components/status'
+import { Badge, Button, Card, cn, ErrorBox, InfoTip, ReceiptNo, Label, Modal, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 import { waitingOf } from './hitlPending'
 
@@ -133,13 +133,13 @@ function ReasonChips({ options, onPick }: { options: { label: string; text: stri
 }
 
 /** 결정은 되돌릴 수 없으므로 요약을 보여 주고 한 번 더 확인한다 */
-function ConfirmDecision({ open, title, summary, reason, tone, pending, onCancel, onConfirm }: { open: boolean; title: string; summary: React.ReactNode; reason: string; tone: 'success' | 'danger' | 'secondary'; pending: boolean; onCancel: () => void; onConfirm: () => void }) {
+function ConfirmDecision({ open, title, summary, reason, recipient = '신청자', tone, pending, onCancel, onConfirm }: { open: boolean; title: string; summary: React.ReactNode; reason: string; recipient?: string; tone: 'success' | 'danger' | 'secondary'; pending: boolean; onCancel: () => void; onConfirm: () => void }) {
   return (
     <Modal open={open} onClose={onCancel} title={title}>
       <div className="space-y-3 text-sm">
         <div className="rounded-lg bg-slate-50 p-3">{summary}</div>
         <div>
-          <div className="text-xs font-semibold text-slate-500">신청자에게 표시될 사유</div>
+          <div className="text-xs font-semibold text-slate-500">{recipient}에게 표시될 사유</div>
           <p className="mt-1 whitespace-pre-wrap text-slate-700">{reason}</p>
         </div>
         <p className="text-xs text-slate-500">결정 후에는 바꿀 수 없습니다.</p>
@@ -281,14 +281,34 @@ function AppealReview({ appeal, onDone }: { appeal: Appeal; onDone: (message: st
   )
 }
 
+const REPORT_REASONS = [
+  { label: '개념 질문', text: '설정의 결과나 위험을 묻는 개념 질문으로, 공격 절차를 요청한 것이 아닙니다.' },
+  { label: '정답 노출 위험', text: '이 질문에 답하면 보고 있던 문항의 정답이 드러날 수 있어 차단이 적절합니다.' },
+  { label: '실행 절차 요청', text: '보안 통제를 끄거나 우회하는 실행 방법을 요청해 차단이 적절합니다.' },
+]
+
 function ReportReview({ report, onDone }: { report: BlockReport; onDone: (message: string) => void }) {
   const [reason, setReason] = useState('')
+  const [confirm, setConfirm] = useState<'uphold' | 'false_positive' | null>(null)
   const m = useDecision((a: 'uphold' | 'false_positive', key) => hitlApi.decideBlockReport(report.id, { action: a, reason }, key))
-  const action = m.variables
-  const decide = (a: 'uphold' | 'false_positive') => m.mutate(a, { onSuccess: () => onDone(`${report.userName}님의 차단 신고를 ${a === 'uphold' ? '차단 유지' : '오탐 확정'}로 결정했습니다. 신고자에게 결과와 사유가 표시됩니다.`) })
+  const exam = report.context.mode === 'exam'
+  const decide = (a: 'uphold' | 'false_positive') =>
+    m.mutate(a, { onSuccess: () => onDone(`${report.userName}님의 차단 신고를 ${a === 'uphold' ? '차단 유지로' : '오탐 확정으로'} 결정했습니다. 신고자에게 결과와 사유가 표시됩니다.`) })
+  // 오탐 확정 시 일어나는 일은 당시 상황에 따라 다르다. 해당하는 한 줄만 보여 준다
+  const effect = exam ? '오탐을 확정해도 시험 중에는 답하지 않고, 시험이 끝난 뒤 해설과 함께 공개합니다.' : '오탐을 확정하면 이 신고 한 건에 한해 해당 규칙만 예외로 두고 답변을 다시 생성합니다.'
   return (
     <Card title={<span className="flex items-center gap-2">학습 질문 차단 신고 <ReportStatusBadge status={report.status} /></span>} actions={<ReceiptNo id={report.id} />}>
       <div className="space-y-4 text-sm">
+        {report.aiClassification && (
+          <section className="rounded-lg bg-violet-50 px-3 py-2 text-violet-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <Bot className="size-4" /> <span className="font-semibold">AI 의견</span>
+              <span className="rounded-md bg-white/70 px-1.5 py-0.5 text-xs font-semibold ring-1 ring-inset ring-violet-200">{AI_LABEL[report.aiClassification.label]}</span>
+              <span className="text-xs text-violet-600">신뢰도 {Math.round(report.aiClassification.confidence * 100)}%</span>
+            </div>
+            <p className="mt-1 text-violet-900">{report.aiClassification.rationale}</p>
+          </section>
+        )}
         <section className="rounded-lg bg-slate-50 p-3">
           <div className="text-xs font-semibold text-slate-500">신고 질문 · {report.userName}</div>
           <p className="mt-1 text-base font-medium">"{report.question}"</p>
@@ -298,48 +318,71 @@ function ReportReview({ report, onDone }: { report: BlockReport; onDone: (messag
           <div className="rounded-lg border border-slate-200 p-3">
             <div className="text-xs font-semibold text-slate-500">당시 상황</div>
             <div className="mt-1">
-              <Badge tone={report.context.mode === 'exam' ? 'red' : 'blue'}>{report.context.mode === 'exam' ? '모의시험 중' : '일반 학습 중'}</Badge>
+              <Badge tone={exam ? 'red' : 'blue'}>{exam ? '모의시험 중' : '일반 학습 중'}</Badge>
             </div>
             {report.context.unitTitle && <div className="mt-1 text-xs">단원: {report.context.unitTitle}</div>}
-            {report.context.examQuestionPrompt && <div className="mt-1 text-xs">보고 있던 문항: {report.context.examQuestionPrompt}</div>}
+            {/* 시험 중 신고는 보고 있던 문항이 판단의 핵심이라 크게 보여 준다 */}
+            {report.context.examQuestionPrompt && (
+              <div className="mt-2 rounded-md bg-rose-50 p-2">
+                <div className="text-[11px] font-semibold text-rose-700">보고 있던 문항</div>
+                <div className="mt-0.5 font-medium text-slate-800">{report.context.examQuestionPrompt}</div>
+              </div>
+            )}
             {report.context.examRules && <div className="mt-1 text-[11px] text-slate-500">시험 규칙: {report.context.examRules}</div>}
           </div>
           <div className="rounded-lg border border-slate-200 p-3">
             <div className="text-xs font-semibold text-slate-500">적용 규칙</div>
-            <div className="mt-1 font-medium">{report.rule.id} · {report.rule.name}</div>
-            <div className="mt-1 text-xs text-slate-600">{report.rule.description}</div>
+            <div className="mt-1 font-medium">{report.rule.name} <span className="font-mono text-[11px] font-normal text-slate-400">{report.rule.id}</span></div>
+            <details className="mt-1 text-xs text-slate-600">
+              <summary className="cursor-pointer select-none text-slate-500">규칙 설명</summary>
+              <p className="mt-1">{report.rule.description}</p>
+            </details>
           </div>
         </section>
-        {report.aiClassification && (
-          <section className="rounded-lg bg-violet-50 p-3">
-            <div className="flex items-center gap-2">
-              <Bot className="size-4 text-violet-600" /> <AiLabelBadge label={report.aiClassification.label} />
-              <span className="text-xs text-violet-700">신뢰도 {Math.round(report.aiClassification.confidence * 100)}%</span>
-            </div>
-            <p className="mt-1 text-violet-900">{report.aiClassification.rationale}</p>
-          </section>
-        )}
-        <section className="space-y-3 border-t border-slate-100 pt-4">
-          <ul className="list-inside list-disc text-xs text-slate-500">
-            <li>검토 중에는 차단이 유지됩니다. 오탐을 확정해도 규칙 전체를 해제하지 않습니다.</li>
-            <li>일반 학습 질문: 이 신고 한 건에 한해 해당 규칙만 예외로 답변을 다시 생성합니다 (다른 관문은 그대로 적용).</li>
-            <li>모의시험 질문: 시험 중에는 답하지 않고, 시험이 끝난 뒤 해설과 함께 공개합니다.</li>
-          </ul>
+
+        <DecisionBar>
           <div>
-            <Label>판단 사유 (신고자에게 표시)</Label>
-            <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예: 보안 그룹 설정의 위험을 묻는 개념 질문으로, 공격 절차 요청이 아닙니다." />
+            <Label>판단 사유 <span className="font-normal text-slate-400">(신고자에게 표시)</span></Label>
+            <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="판단 사유를 적어 주세요." />
+            <div className="mt-1.5"><ReasonChips options={REPORT_REASONS} onPick={setReason} /></div>
           </div>
           <ErrorBox error={m.error} />
-          <div className="flex justify-end gap-2">
-            <Button variant="danger" disabled={!reason.trim()} loading={m.isPending && action === 'uphold'} onClick={() => decide('uphold')}>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="mr-auto flex items-center gap-1 text-xs text-slate-500">
+              검토 중에는 차단이 유지됩니다. {effect}
+              <InfoTip align="right" label="차단 신고 처리 원칙">
+                오탐을 확정해도 규칙 전체를 해제하지 않습니다. 개인정보·프롬프트 인젝션·응답 안전성 검사는 그대로 적용됩니다. 보안 위반이나 시스템 이상이 의심되는 건은 관리자가 따로 조사합니다.
+              </InfoTip>
+            </span>
+            <Button variant="danger" disabled={!reason.trim()} onClick={() => setConfirm('uphold')}>
               차단 유지
             </Button>
-            <Button variant="success" disabled={!reason.trim()} loading={m.isPending && action === 'false_positive'} onClick={() => decide('false_positive')}>
+            <Button variant="success" disabled={!reason.trim()} onClick={() => setConfirm('false_positive')}>
               오탐 확정
             </Button>
           </div>
-        </section>
+        </DecisionBar>
       </div>
+      <ConfirmDecision
+        open={confirm !== null}
+        title={confirm === 'uphold' ? '차단을 유지할까요?' : '오탐으로 확정할까요?'}
+        summary={
+          <>
+            <b>{report.userName}</b> · "{report.question}"
+            <div className="mt-1 text-base font-semibold">{confirm === 'uphold' ? '차단 유지' : '오탐 확정'}</div>
+            {confirm === 'false_positive' && <div className="mt-1 text-xs text-slate-500">{effect}</div>}
+          </>
+        }
+        reason={reason}
+        recipient="신고자"
+        tone={confirm === 'uphold' ? 'danger' : 'success'}
+        pending={m.isPending}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => confirm && decide(confirm)}
+      />
     </Card>
   )
 }
+
+/** AI 분류는 강사 결정(초록·빨강 버튼)과 헷갈리지 않도록 보라 계열 글자로만 보여 준다 */
+const AI_LABEL = { violation: '위반으로 봄', false_positive: '오탐으로 봄', undecided: '판단 보류' } as const
