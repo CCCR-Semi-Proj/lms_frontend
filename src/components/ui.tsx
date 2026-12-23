@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Info } from 'lucide-react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
@@ -123,11 +123,34 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-400">{children}</div>
 }
 
-export function PageHeader({ title, desc, actions }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode }) {
+/**
+ * 필요할 때만 읽는 설명. 정보 아이콘에 마우스를 올리거나 키보드로 포커스하면 말풍선으로 보인다.
+ * 화면에 상시 두기에는 길지만 지우면 안 되는 안내(규칙, 범위, 계산 방식)에 쓴다.
+ */
+export function InfoTip({ children, label = '설명 보기', className, align = 'left' }: { children: ReactNode; label?: string; className?: string; align?: 'left' | 'right' }) {
+  return (
+    <span className={cn('group relative inline-flex align-middle', className)}>
+      <button type="button" aria-label={label} className="rounded-full p-0.5 text-slate-400 hover:text-brand-600 focus:text-brand-600 focus:outline-none">
+        <Info className="size-4" />
+      </button>
+      <span
+        role="tooltip"
+        className={cn(
+          'invisible absolute top-full z-30 mt-1 w-72 rounded-lg bg-slate-900 px-3 py-2 text-xs font-normal leading-relaxed text-white opacity-0 shadow-lg transition group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100',
+          align === 'left' ? 'left-0' : 'right-0',
+        )}
+      >
+        {children}
+      </span>
+    </span>
+  )
+}
+
+export function PageHeader({ title, desc, info, actions }: { title: ReactNode; desc?: ReactNode; info?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-bold text-slate-900">{title}</h1>
+        <h1 className="flex items-center gap-1.5 text-xl font-bold text-slate-900">{title}{info && <InfoTip>{info}</InfoTip>}</h1>
         {desc && <p className="mt-1 text-sm text-slate-500">{desc}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}

@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FlaskConical, GraduationCap, LogOut, RotateCcw } from 'lucide-react'
+import { ChevronDown, FlaskConical, GraduationCap, LogOut, RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { examApi, learningApi } from '@/api/endpoints'
 import { request } from '@/api/client'
 import { NAV } from '@/routes/nav'
 import { useAuth } from '@/stores/auth'
 import { useCourse } from '@/stores/course'
+import { IS_MOCK } from '@/lib/env'
 import { cn, Select } from './ui'
 
-const IS_MOCK = import.meta.env.VITE_API_MODE === 'mock'
 
 export function AppShell() {
   const user = useAuth((s) => s.user)!
@@ -82,18 +83,16 @@ export function AppShell() {
           <div className="flex items-center gap-3">{user.role === 'learner' && !examLocked && <CoursePicker />}</div>
           <div className="flex items-center gap-3 text-sm">
             {IS_MOCK && <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">MOCK API</span>}
-            <span className="text-slate-500">{user.email}</span>
-            <span className="font-semibold">{user.name}</span>
-            {!examLocked && <button
-              onClick={() => {
+            <UserMenu
+              name={user.name}
+              email={user.email}
+              canLogout={!examLocked}
+              onLogout={() => {
                 qc.clear()
                 logout()
                 navigate('/login')
               }}
-              className="flex items-center gap-1 rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100"
-            >
-              <LogOut className="size-4" /> 로그아웃
-            </button>}
+            />
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto">
@@ -113,7 +112,7 @@ function CoursePicker() {
   if (!data) return null
   return (
     <div className="flex items-center gap-2 text-sm">
-      <span className="text-slate-500">과목</span>
+      <span className="shrink-0 whitespace-nowrap text-slate-500">과목</span>
       <Select className="w-auto py-1.5" value={courseId ?? ''} onChange={(e) => setCourseId(e.target.value)}>
         {data.map((c) => (
           <option key={c.id} value={c.id}>
@@ -121,6 +120,45 @@ function CoursePicker() {
           </option>
         ))}
       </Select>
+    </div>
+  )
+}
+
+/** 이름만 상시 보여 주고, 이메일과 로그아웃은 이름을 누르면 여는 메뉴에 둔다. 시험 중에는 로그아웃을 숨긴다 */
+function UserMenu({ name, email, canLogout, onLogout }: { name: string; email: string; canLogout: boolean; onLogout: () => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-slate-100">
+        <span className="grid size-7 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">{name.slice(0, 1)}</span>
+        <span className="font-semibold">{name}</span>
+        <ChevronDown className="size-3.5 text-slate-400" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+          <div className="border-b border-slate-100 px-3 py-2">
+            <div className="text-sm font-semibold">{name}</div>
+            <div className="truncate text-xs text-slate-500">{email}</div>
+          </div>
+          {canLogout && (
+            <button role="menuitem" onClick={onLogout} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+              <LogOut className="size-4" /> 로그아웃
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

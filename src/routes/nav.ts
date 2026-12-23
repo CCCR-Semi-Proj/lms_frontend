@@ -12,9 +12,9 @@ export const NAV: Record<Role, { mode: string; home: string; items: NavItem[] }>
     home: '/learn',
     items: [
       { to: '/learn', label: '내 학습', icon: BookOpen },
-      { to: '/progress', label: '진도 보기', icon: BarChart3 },
       { to: '/quiz', label: '단원 문제 풀기', icon: PenLine },
       { to: '/exam', label: '모의시험', icon: MonitorCheck },
+      { to: '/progress', label: '진도 보기', icon: BarChart3 },
       { to: '/my-requests', label: '이의신청·신고 내역', icon: FileQuestion },
     ],
   },
