@@ -3,7 +3,7 @@ import { BookOpen, Bot, CheckCircle2, ChevronRight, MonitorCheck, Send, UserRoun
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { appealApi, blockReportApi } from '@/api/endpoints'
-import type { Appeal, BlockReport } from '@/api/types'
+import type { Appeal, BlockReport, RerunState } from '@/api/types'
 import { AiLabelBadge, ReportStatusBadge } from '@/components/status'
 import { Badge, cn, Modal, PageHeader, ReceiptNo, Spinner, Tabs } from '@/components/ui'
 import { dateTime } from '@/lib/format'
@@ -163,17 +163,9 @@ function AppealRow({ a, fresh, onOpen }: { a: Appeal; fresh: boolean; onOpen: ()
   )
 }
 
-const RERUN_RESULT: Record<ReturnType<typeof rerunState>, string> = {
-  none: '',
-  released: '다시 만든 답변 공개됨',
-  no_answer: '공개할 답변 없음',
-  waiting_exam: '시험이 끝나면 답변 공개',
-  running: '답변 다시 만드는 중',
-}
-
 function ReportRow({ r, fresh, onOpen }: { r: BlockReport; fresh: boolean; onOpen: () => void }) {
   const decided = isDecidedReport(r)
-  const result = !decided ? '검토 중에는 차단이 유지됩니다' : r.status === 'upheld' ? '강사 사유를 확인하세요' : RERUN_RESULT[rerunState(r)]
+  const result = !decided ? '검토 중에는 차단이 유지됩니다' : r.status === 'upheld' ? '강사 사유를 확인하세요' : rerunState(r) === 'none' ? '' : RERUN_TEXT[rerunState(r) as Exclude<ReturnType<typeof rerunState>, 'none'>].line
   return (
     <SummaryRow
       fresh={fresh}
@@ -251,30 +243,39 @@ function ReportDetail({ r }: { r: BlockReport }) {
 }
 
 /**
- * 오탐 확정 뒤 답변 재생성 상태 (lms_backend#163).
- * 재실행 결과가 저장되면 결과와 관계없이 exceptionConsumedAt이 채워지고, 공개할 답변이 있을 때만 regenerated가 온다.
- * 그래서 '재실행 전'과 '재실행했지만 공개할 답변 없음'을 이 두 값으로 나눈다.
- * 근거 없음·다시 차단·작업 실패는 백엔드가 상태 값을 내려줘야 구분할 수 있다.
+ * 오탐 확정 뒤 답변 재생성 상태. 백엔드의 rerun 값(lms_backend#164)을 그대로 쓴다.
+ * 값이 없는 응답(이전 버전 백엔드)에서는 exceptionConsumedAt·regenerated로 추론한다.
  */
-export function rerunState(r: BlockReport): 'none' | 'waiting_exam' | 'running' | 'released' | 'no_answer' {
+export function rerunState(r: BlockReport): RerunState | 'none' | 'no_answer' {
   if (r.status !== 'false_positive' || r.decision?.action !== 'false_positive') return 'none'
+  if (r.rerun) return r.rerun
   if (r.regenerated) return 'released'
   if (r.exceptionConsumedAt) return 'no_answer'
   return r.context.mode === 'exam' ? 'waiting_exam' : 'running'
 }
 
+/** 재생성 상태별 안내. tone은 배경색, line은 목록 요약 한 줄 */
+const RERUN_TEXT: Record<Exclude<ReturnType<typeof rerunState>, 'none'>, { line: string; tone: 'slate' | 'amber' | 'rose'; body?: string; hint?: string }> = {
+  released: { line: '다시 만든 답변 공개됨', tone: 'slate' },
+  waiting_exam: { line: '시험이 끝나면 답변 공개', tone: 'slate', body: '모의시험 중에는 답하지 않습니다. 시험이 끝나면 답변을 다시 만들어 이곳에 공개합니다.' },
+  running: { line: '답변 다시 만드는 중', tone: 'slate', body: '답변을 다시 만들고 있습니다. 잠시 뒤 다시 확인하세요.' },
+  not_found: { line: '자료에서 근거를 찾지 못함', tone: 'amber', body: '답변을 다시 만들었지만 학습 자료에서 근거를 찾지 못했습니다.', hint: '튜터는 완료한 단원의 자료에서만 답합니다. 관련 단원을 학습한 뒤 다시 질문해 보세요.' },
+  blocked: { line: '다른 안전 검사에 막힘', tone: 'amber', body: '답변을 다시 만들었지만 다른 안전 검사에 걸려 공개하지 않았습니다.', hint: '오탐 확정은 신고한 규칙 하나만 예외로 둡니다. 개인정보·응답 안전성 같은 다른 검사는 그대로 적용됩니다.' },
+  failed: { line: '답변을 만들지 못함', tone: 'rose', body: '답변을 다시 만드는 중 문제가 생겨 완료하지 못했습니다.', hint: '자동으로 다시 시도하지 않습니다. 같은 질문을 다시 해 보거나 운영자에게 접수번호로 문의해 주세요.' },
+  not_allowed: { line: '재생성 대상 아님', tone: 'slate', body: '오탐으로 확정됐지만, 이 규칙은 예외를 줄 수 없어 답변을 다시 만들지 않습니다.' },
+  no_answer: { line: '공개할 답변 없음', tone: 'amber', body: '답변을 다시 만들었지만 공개할 수 있는 답변이 나오지 않았습니다.', hint: '주로 학습 자료에서 근거를 찾지 못한 경우입니다. 관련 단원을 학습한 뒤 다시 질문해 보세요.' },
+}
+
 function RerunNotice({ r }: { r: BlockReport }) {
   const state = rerunState(r)
-  if (state === 'waiting_exam')
-    return <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">모의시험 중에는 답하지 않습니다. 시험이 끝나면 답변을 다시 만들어 이곳에 공개합니다.</div>
-  if (state === 'running')
-    return <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">답변을 다시 만들고 있습니다. 잠시 뒤 다시 확인하세요.</div>
-  if (state === 'no_answer')
-    return (
-      <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-        답변을 다시 만들었지만 공개할 수 있는 답변이 나오지 않았습니다.
-        <span className="mt-1 block text-amber-700">주로 학습 자료에서 근거를 찾지 못한 경우입니다. 튜터는 완료한 단원의 자료에서만 답하므로, 관련 단원을 학습한 뒤 다시 질문해 보세요.</span>
-      </div>
-    )
-  return null
+  if (state === 'none') return null
+  const t = RERUN_TEXT[state]
+  if (!t.body) return null
+  const cls = { slate: 'bg-slate-100 text-slate-600', amber: 'bg-amber-50 text-amber-800', rose: 'bg-rose-50 text-rose-800' }[t.tone]
+  return (
+    <div className={cn('rounded-lg p-3 text-xs', cls)}>
+      {t.body}
+      {t.hint && <span className="mt-1 block opacity-90">{t.hint}</span>}
+    </div>
+  )
 }

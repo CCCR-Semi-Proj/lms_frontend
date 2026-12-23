@@ -21,6 +21,8 @@ function regenerate(db: MockDb, reportId: string, ruleId: string, requestId?: st
   const res = runTutor(db, learner, { courseId: r.courseId, message: r.question, mode: 'study' }, { exceptionRuleId: ruleId, exceptionReportId: r.id, requestId })
   // 백엔드(rerun_store)와 같게: 재실행 결과는 항상 소비 처리하고, 답변이 나온 경우(answered)에만 공개한다
   r.exceptionConsumedAt = now()
+  // 백엔드 rerun 값과 같게: 답변이면 공개, 근거 없음·다시 차단은 그 상태로
+  r.rerun = res.status === 'answered' ? 'released' : res.status === 'not_found' ? 'not_found' : 'blocked'
   if (res.status === 'answered') {
     r.regenerated = { turnId: res.turnId, answer: res.answer, citations: res.citations, request_id: res.request_id, createdAt: now() }
     r.releasedAt = now()
@@ -54,6 +56,7 @@ function runJob(db: MockDb, job: WorkflowJobRow) {
     const rule = db.rules.find((r) => r.id === report.rule.id)!
     if (req.action === 'false_positive') {
       report.status = 'false_positive'
+      report.rerun = report.context.mode === 'exam' ? 'waiting_exam' : 'running'
       rule.confirmedFalsePositives += 1
       if (report.context.mode === 'exam') {
         // 시험 중에는 답하지 않는다. 시험이 끝났으면 바로, 아니면 제출할 때 공개
