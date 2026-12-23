@@ -111,7 +111,7 @@ export const adminHandlers = [
   route('get', '/admin/units', [...ADMIN], ({ db }) =>
     UNITS.map<AdminUnit>((u) => {
       const o = db.units.find((x) => x.id === u.id)
-      return { id: u.id, courseId: u.courseId, sortOrder: u.sortOrder, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length }
+      return { id: u.id, courseId: u.courseId, sortOrder: u.sortOrder, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length, questionCount: QUESTION_BANK.filter((q) => q.unitId === u.id && q.isActive).length }
     }),
   ),
 
@@ -128,7 +128,23 @@ export const adminHandlers = [
     UNITS.push(unit)
     UNITS.sort((a, b) => a.courseId.localeCompare(b.courseId) || a.sortOrder - b.sortOrder)
     addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.create', targetId: unit.id, request_id: requestId, after: { title: unit.title, courseId: unit.courseId, sortOrder: unit.sortOrder } })
-    return { id: unit.id, courseId: unit.courseId, sortOrder: unit.sortOrder, title: unit.title, summary: unit.summary, sectionCount: 0, docCount: 0 } satisfies AdminUnit
+    return { id: unit.id, courseId: unit.courseId, sortOrder: unit.sortOrder, title: unit.title, summary: unit.summary, sectionCount: 0, docCount: 0, questionCount: 0 } satisfies AdminUnit
+  }),
+
+  route('get', '/admin/units/:id/questions', [...ADMIN], ({ params }) => {
+    if (!UNITS.some((unit) => unit.id === params.id)) fail(404, 'NOT_FOUND', '단원이 없습니다.')
+    return QUESTION_BANK.filter((q) => q.unitId === params.id)
+      .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.id.localeCompare(b.id))
+      .map((q) => ({ id: q.id, questionType: q.questionType, prompt: q.prompt, difficulty: q.difficulty ?? null, isActive: q.isActive, maxScore: q.maxScore }))
+  }),
+
+  route('delete', '/admin/units/:id/questions/:questionId', [...ADMIN], ({ db, user, params, requestId }) => {
+    const question = QUESTION_BANK.find((q) => q.id === params.questionId && q.unitId === params.id) ?? fail(404, 'NOT_FOUND', '문제를 찾을 수 없습니다.')
+    if (question.isActive) {
+      question.isActive = false
+      addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'question.deactivate', targetId: question.id, request_id: requestId, before: { isActive: true }, after: { isActive: false, unitId: params.id } })
+    }
+    return new Response(null, { status: 204 })
   }),
 
   route('get', '/admin/units/:id/sections', [...ADMIN], ({ params }) => {

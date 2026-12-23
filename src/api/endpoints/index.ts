@@ -87,6 +87,9 @@ export const adminApi = {
     api.post<T.ImportSectionsResult>(`/admin/units/${unitId}/sections:import`, body),
   importQuestions: (unitId: string, questions: unknown[]) =>
     api.post<T.ImportSectionsResult>(`/admin/units/${unitId}/questions:import`, questions),
+  unitQuestions: (unitId: string) => api.get<T.AdminQuestion[]>(`/admin/units/${encodeURIComponent(unitId)}/questions`),
+  deactivateQuestion: (unitId: string, questionId: string) =>
+    api.delete<void>(`/admin/units/${encodeURIComponent(unitId)}/questions/${encodeURIComponent(questionId)}`),
   contents: () => api.get<T.ContentDocument[]>('/admin/contents'),
   upload: (req: T.UploadContentRequest) => {
     const form = new FormData()

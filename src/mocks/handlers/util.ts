@@ -36,7 +36,7 @@ type Access = 'public' | 'any' | Role[]
  * 목 라우트. 역할 검사(RBAC)는 서버에서 한다는 요구사항에 맞춰 화면과 별개로 여기서 다시 검사한다.
  */
 export function route(
-  method: 'get' | 'post' | 'put' | 'patch',
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete',
   path: string,
   access: Access,
   fn: (ctx: Ctx) => unknown | Promise<unknown>,
