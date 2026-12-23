@@ -433,6 +433,7 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
       }
     },
     onSuccess: (r) => {
+      qc.setQueryData(['exam-current'], null)
       qc.invalidateQueries({ queryKey: ['exam-current'] })
       qc.invalidateQueries({ queryKey: ['exam-history'] })
       qc.invalidateQueries({ queryKey: ['block-reports'] })
@@ -456,9 +457,15 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
             <div className="text-xs text-slate-400">시험 모드</div>
             <div className="font-semibold">{session.title}</div>
           </div>
-          <Countdown seconds={remaining} />
+          <div className="flex items-center gap-3">
+            <Countdown seconds={remaining} />
+            <Button variant="secondary" loading={submit.isPending} onClick={() => confirm('지금까지 선택한 답안을 제출하고 시험을 종료할까요? 답하지 않은 문항은 오답 처리됩니다.') && submit.mutate()}>
+              시험 중간 종료
+            </Button>
+          </div>
         </div>
 
+        {!timeUp && lock && <ErrorBox error={submit.error} />}
         {timeUp ? (
           <TimeUpCard pending={submit.isPending} error={submit.error} onRetry={() => submit.mutate()} answered={Object.keys(answers).length} total={session.questions.length} />
         ) : lock ? (
