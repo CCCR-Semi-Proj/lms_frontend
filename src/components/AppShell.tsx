@@ -8,6 +8,7 @@ import { NAV } from '@/routes/nav'
 import { useAuth } from '@/stores/auth'
 import { useCourse } from '@/stores/course'
 import { IS_MOCK } from '@/lib/env'
+import { useUnseenResultCount } from '@/features/learner/requestSeen'
 import { cn, Select } from './ui'
 
 
@@ -20,6 +21,7 @@ export function AppShell() {
   const location = useLocation()
   const currentExam = useQuery({ queryKey: ['exam-current'], queryFn: examApi.current, enabled: user.role === 'learner', refetchOnMount: 'always', refetchOnWindowFocus: true })
   const examLocked = user.role === 'learner' && !!currentExam.data
+  const unseen = useUnseenResultCount(user.id, user.role === 'learner' && !examLocked)
 
   const resetMock = async () => {
     if (!confirm('목 데이터를 초기 상태로 되돌릴까요? (모든 탭에 적용)')) return
@@ -62,7 +64,10 @@ export function AppShell() {
               }
             >
               <it.icon className="size-4" />
-              {it.label}
+              <span className="flex-1">{it.label}</span>
+              {it.to === '/my-requests' && unseen > 0 && (
+                <span aria-label={`새 결과 ${unseen}건`} className="grid min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-semibold text-white">{unseen}</span>
+              )}
             </NavLink>
           ))}
         </nav>

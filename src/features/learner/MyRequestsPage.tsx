@@ -1,16 +1,74 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Bot, CheckCircle2, Send, UserRound } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { appealApi, blockReportApi } from '@/api/endpoints'
-import type { BlockReport } from '@/api/types'
+import type { Appeal, BlockReport } from '@/api/types'
 import { AiLabelBadge, ReportStatusBadge } from '@/components/status'
-import { Badge, Card, Empty, PageHeader, ReceiptNo, Spinner, Tabs } from '@/components/ui'
+import { Badge, Card, cn, PageHeader, ReceiptNo, Spinner, Tabs } from '@/components/ui'
 import { dateTime } from '@/lib/format'
+import { useAuth } from '@/stores/auth'
 import { AppealStatus } from './QuizPage'
+import { isDecidedAppeal, isDecidedReport, markSeen, readSeen } from './requestSeen'
+
+/** 신청 → AI 분석 → 강사 검토 → 결과. 지금 어느 단계에서 기다리는지 보여 준다 */
+const STEPS = [
+  { label: '신청', icon: Send },
+  { label: 'AI 분석', icon: Bot },
+  { label: '강사 검토', icon: UserRound },
+  { label: '결과', icon: CheckCircle2 },
+] as const
+
+function stepOf(status: string, decided: boolean) {
+  if (decided) return 3
+  return status === 'ai_reviewing' ? 1 : 2
+}
+
+function Steps({ current }: { current: number }) {
+  return (
+    <ol className="flex items-center gap-1 text-[11px]" aria-label="처리 단계">
+      {STEPS.map((s, i) => (
+        <li key={s.label} className="flex items-center gap-1" aria-current={i === current ? 'step' : undefined}>
+          <span className={cn('flex items-center gap-1 rounded-full px-2 py-0.5', i < current ? 'text-emerald-600' : i === current ? 'bg-brand-50 font-semibold text-brand-700' : 'text-slate-300')}>
+            <s.icon className="size-3.5" /> {s.label}
+          </span>
+          {i < STEPS.length - 1 && <span className={cn('h-px w-4', i < current ? 'bg-emerald-300' : 'bg-slate-200')} />}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+const NewBadge = () => <Badge tone="red">새 결과</Badge>
+
+/** 새 결과 → 진행 중 → 지난 결과 순, 같은 그룹은 최신순 */
+function sortRequests<T extends { id: string; createdAt: string }>(list: T[], decided: (x: T) => boolean, fresh: ReadonlySet<string>) {
+  const rank = (x: T) => (fresh.has(x.id) ? 0 : decided(x) ? 2 : 1)
+  return [...list].sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt))
+}
 
 export function MyRequestsPage() {
+  const user = useAuth((s) => s.user)!
   const [tab, setTab] = useState<'appeal' | 'report'>('appeal')
   const appeals = useQuery({ queryKey: ['appeals'], queryFn: appealApi.mine, refetchInterval: 10_000 })
   const reports = useQuery({ queryKey: ['block-reports'], queryFn: blockReportApi.mine, refetchInterval: 10_000 })
+
+  // 이 화면에 들어올 때 처음 본 결과는 '새 결과'로 표시하고, 동시에 확인한 것으로 기록한다(사이드바 알림이 꺼짐)
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set())
+  const decidedIds = [...(appeals.data?.filter(isDecidedAppeal) ?? []), ...(reports.data?.filter(isDecidedReport) ?? [])].map((x) => x.id)
+  const seenKey = decidedIds.join(',')
+  useEffect(() => {
+    if (!seenKey) return
+    const seen = readSeen(user.id)
+    const ids = seenKey.split(',')
+    const newOnes = ids.filter((id) => !seen.has(id))
+    if (newOnes.length) setFresh((prev) => new Set([...prev, ...newOnes]))
+    markSeen(user.id, ids)
+  }, [seenKey, user.id])
+
+  const freshAppeals = appeals.data?.filter((a) => fresh.has(a.id)).length ?? 0
+  const freshReports = reports.data?.filter((r) => fresh.has(r.id)).length ?? 0
+
   return (
     <>
       <PageHeader title="이의신청·신고 내역" desc="강사의 최종 판단과 사유를 확인합니다." />
@@ -18,31 +76,59 @@ export function MyRequestsPage() {
         value={tab}
         onChange={setTab}
         items={[
-          { value: 'appeal', label: `서술형 이의신청 (${appeals.data?.length ?? 0})` },
-          { value: 'report', label: `차단 신고 (${reports.data?.length ?? 0})` },
+          { value: 'appeal', label: <span className="flex items-center gap-1.5">서술형 이의신청 ({appeals.data?.length ?? 0}){freshAppeals > 0 && <span className="size-2 rounded-full bg-rose-500" />}</span> },
+          { value: 'report', label: <span className="flex items-center gap-1.5">차단 신고 ({reports.data?.length ?? 0}){freshReports > 0 && <span className="size-2 rounded-full bg-rose-500" />}</span> },
         ]}
       />
       <div className="mt-4 space-y-3">
         {tab === 'appeal' &&
-          (appeals.isLoading ? <Spinner /> : appeals.data?.length ? appeals.data.map((a) => (
-            <Card key={a.id} title={a.question.prompt} actions={<span className="text-xs text-slate-400">{dateTime(a.createdAt)}</span>}>
-              <AppealStatus appeal={a} />
-            </Card>
-          )) : <Empty>이의신청 내역이 없습니다.</Empty>)}
+          (appeals.isLoading ? <Spinner /> : appeals.data?.length ? sortRequests(appeals.data, isDecidedAppeal, fresh).map((a) => <AppealCard key={a.id} a={a} fresh={fresh.has(a.id)} />) : (
+            <EmptyGuide>
+              서술형 채점 결과가 납득되지 않으면 <b>단원 문제 풀기</b>의 채점 결과에서 이의신청할 수 있어요.
+              <Link to="/quiz" className="mt-2 block font-medium text-brand-700">단원 문제 풀기로 이동 →</Link>
+            </EmptyGuide>
+          ))}
         {tab === 'report' &&
-          (reports.isLoading ? <Spinner /> : reports.data?.length ? reports.data.map((r) => <ReportCard key={r.id} r={r} />) : <Empty>신고 내역이 없습니다.</Empty>)}
+          (reports.isLoading ? <Spinner /> : reports.data?.length ? sortRequests(reports.data, isDecidedReport, fresh).map((r) => <ReportCard key={r.id} r={r} fresh={fresh.has(r.id)} />) : (
+            <EmptyGuide>
+              AI 튜터가 학습 질문을 잘못 막았다면 차단된 답변의 <b>잘못 차단됐어요</b> 버튼으로 신고할 수 있어요.
+              <Link to="/learn" className="mt-2 block font-medium text-brand-700">학습하러 가기 →</Link>
+            </EmptyGuide>
+          ))}
       </div>
     </>
   )
 }
 
-function ReportCard({ r }: { r: BlockReport }) {
+function EmptyGuide({ children }: { children: React.ReactNode }) {
+  return <div className="rounded-lg border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">{children}</div>
+}
+
+function AppealCard({ a, fresh }: { a: Appeal; fresh: boolean }) {
   return (
-    <Card title={`"${r.question}"`} actions={<ReportStatusBadge status={r.status} />}>
+    <Card
+      className={cn(fresh && 'ring-2 ring-rose-200')}
+      title={<span className="flex items-center gap-2">{fresh && <NewBadge />}<span>{a.question.prompt}</span></span>}
+      actions={<span className="whitespace-nowrap text-xs text-slate-400">{dateTime(a.createdAt)}</span>}
+    >
+      <div className="mb-3"><Steps current={stepOf(a.status, isDecidedAppeal(a))} /></div>
+      <AppealStatus appeal={a} />
+    </Card>
+  )
+}
+
+function ReportCard({ r, fresh }: { r: BlockReport; fresh: boolean }) {
+  return (
+    <Card
+      className={cn(fresh && 'ring-2 ring-rose-200')}
+      title={<span className="flex items-center gap-2">{fresh && <NewBadge />}<span>"{r.question}"</span></span>}
+      actions={<ReportStatusBadge status={r.status} />}
+    >
       <div className="space-y-2 text-sm">
+        <Steps current={stepOf(r.status, isDecidedReport(r))} />
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <Badge tone={r.context.mode === 'exam' ? 'red' : 'blue'}>{r.context.mode === 'exam' ? '모의시험 중' : '학습 중'}</Badge>
-          <span>적용 규칙: {r.rule.id} {r.rule.name}</span>
+          <span title={r.rule.id}>적용 규칙: {r.rule.name}</span>
           <span>· {dateTime(r.createdAt)}</span>
         </div>
         <div className="text-slate-600">신고 사유: {r.reporterReason}</div>
@@ -51,7 +137,7 @@ function ReportCard({ r }: { r: BlockReport }) {
             <AiLabelBadge label={r.aiClassification.label} /> <span>{r.aiClassification.rationale}</span>
           </div>
         )}
-        {r.status === 'pending_instructor' && <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">담당 강사가 검토 중입니다. 검토 중에는 차단이 유지됩니다.</div>}
+        {r.status === 'pending_instructor' && !r.decision && <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">담당 강사가 검토 중입니다. 검토 중에는 차단이 유지됩니다.</div>}
         {r.decision && (
           <div className={r.decision.action === 'false_positive' ? 'rounded-lg bg-emerald-50 p-3' : 'rounded-lg bg-rose-50 p-3'}>
             <div className="font-medium">{r.decision.action === 'false_positive' ? '오탐 확정' : '차단 유지'}</div>
