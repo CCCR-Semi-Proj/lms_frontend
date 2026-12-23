@@ -77,13 +77,6 @@ export function SystemPage() {
         />
       </div>
 
-      <h2 className="mb-2 mt-6 text-sm font-semibold text-slate-700">서비스</h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {s.services.map((svc) => (
-          <ServiceCard key={svc.name} svc={svc} />
-        ))}
-      </div>
-
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <Card title="모니터링 바로가기">
           <div className="space-y-2">
@@ -100,6 +93,13 @@ export function SystemPage() {
             {!incidents.length && <p className="text-xs text-slate-400">기록된 이상이 없습니다.</p>}
           </div>
         </Card>
+      </div>
+
+      <h2 className="mb-2 mt-6 text-sm font-semibold text-slate-700">서비스</h2>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {s.services.map((svc) => (
+          <ServiceCard key={svc.name} svc={svc} />
+        ))}
       </div>
     </>
   )
