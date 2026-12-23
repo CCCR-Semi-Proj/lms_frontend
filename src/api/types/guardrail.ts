@@ -49,8 +49,18 @@ export interface BlockReport {
   regenerated?: { turnId: string; answer: string; citations: Citation[]; request_id: string; createdAt: ISODateString }
   /** 결정 후 재개 작업 (WORKFLOW_JOBS) */
   job?: WorkflowJob
+  /** 오탐 확정 건의 답변 재생성 상태 (lms_backend#164). 오탐 확정이 아니면 없음 */
+  rerun?: RerunState | null
+  /** 재생성 작업(rerun_block_report) 상세. 강사 응답에만 온다 */
+  rerunJob?: WorkflowJob
   createdAt: ISODateString
 }
+
+/**
+ * waiting_exam: 시험이 끝나면 재생성 · running: 대기·실행 중(재시도 포함) · released: 공개(regenerated 동반)
+ * not_found: 근거 없음 · blocked: 다른 검사에 다시 막힘 · failed: 끝내지 못했고 자동 재실행 없음 · not_allowed: 예외를 줄 수 없는 규칙
+ */
+export type RerunState = 'waiting_exam' | 'running' | 'released' | 'not_found' | 'blocked' | 'failed' | 'not_allowed'
 
 export interface CreateBlockReportRequest {
   eventId: string
