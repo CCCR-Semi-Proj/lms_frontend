@@ -10,8 +10,11 @@ import { VISION_MODEL_REPORT as R } from './visionModelReport'
 
 const ORDER: BoardState[] = ['active', 'away', 'camera_error', 'inference_error', 'disconnected']
 
+/** 관리자 화면이 상태판을 다시 읽는 주기. 응시자 PC의 전송 주기(이벤트 즉시 + 10초 Heartbeat)와는 별개다 */
+const POLL_MS = 2_000
+
 export function VisionPage() {
-  const q = useQuery({ queryKey: ['admin', 'vision'], queryFn: adminApi.visionBoard, refetchInterval: 2_000 })
+  const q = useQuery({ queryKey: ['admin', 'vision'], queryFn: adminApi.visionBoard, refetchInterval: POLL_MS })
   if (q.isLoading) return <Spinner />
   if (q.error) return <ErrorBox error={q.error} />
   const b = q.data!
@@ -21,7 +24,7 @@ export function VisionPage() {
       <PageHeader
         title="비전 관제"
         desc="응시자 PC에서 YOLO로 판단한 상태만 수신합니다 (영상 없음). 진도·점수는 표시하지 않습니다."
-        actions={<span className="text-xs text-slate-500">{b.refreshSec}초마다 갱신 · {dateTime(b.generatedAt)}</span>}
+        actions={<span className="text-xs text-slate-500">{POLL_MS / 1000}초마다 갱신 · {dateTime(b.generatedAt)}</span>}
       />
       <div className="mb-3 flex flex-wrap gap-3 text-xs">
         {ORDER.map((s) => (
