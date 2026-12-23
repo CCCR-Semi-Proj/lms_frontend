@@ -147,6 +147,13 @@ export const adminHandlers = [
       .map((q) => ({ id: q.id, questionType: q.questionType, prompt: q.prompt, difficulty: q.difficulty ?? null, isActive: q.isActive, maxScore: q.maxScore }))
   }),
 
+  route('get', '/admin/units/:id/questions/:questionId', [...ADMIN], ({ params }) => {
+    const q = QUESTION_BANK.find((item) => item.id === params.questionId && item.unitId === params.id) ?? fail(404, 'NOT_FOUND', '문제를 찾을 수 없습니다.')
+    return { id: q.id, questionType: q.questionType, prompt: q.prompt, difficulty: q.difficulty ?? null, isActive: q.isActive, maxScore: q.maxScore,
+      choices: q.questionType === 'mcq' ? q.choices : null, correctChoice: q.questionType === 'mcq' ? q.correctChoice : null,
+      explanation: q.questionType === 'mcq' ? q.explanation : null, rubric: q.questionType === 'essay' ? q.rubric : null }
+  }),
+
   route('delete', '/admin/units/:id/questions/:questionId', [...ADMIN], ({ db, user, params, requestId }) => {
     const question = QUESTION_BANK.find((q) => q.id === params.questionId && q.unitId === params.id) ?? fail(404, 'NOT_FOUND', '문제를 찾을 수 없습니다.')
     if (question.isActive) {
