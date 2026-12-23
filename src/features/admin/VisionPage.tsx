@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { BellRing } from 'lucide-react'
+import { BellRing, CameraOff, Cpu, WifiOff } from 'lucide-react'
 import { Fragment } from 'react'
 import { adminApi } from '@/api/endpoints'
 import type { BoardState } from '@/api/types'
@@ -7,6 +7,15 @@ import { BOARD_LABEL, BOARD_STYLE } from '@/components/status'
 import { Badge, Card, cn, Empty, ErrorBox, PageHeader, Spinner, Table, Td } from '@/components/ui'
 import { dateTime, pct, secondsAgo } from '@/lib/format'
 import { VISION_MODEL_REPORT as R } from './visionModelReport'
+
+/** 상태 표시. 회색 3종은 점 대신 서로 다른 아이콘으로 구분하고, 글자는 항상 함께 쓴다 */
+function StateMark({ state }: { state: BoardState }) {
+  const tone = BOARD_STYLE[state].text
+  if (state === 'camera_error') return <CameraOff className={cn('size-3.5', tone)} aria-hidden />
+  if (state === 'inference_error') return <Cpu className={cn('size-3.5', tone)} aria-hidden />
+  if (state === 'disconnected') return <WifiOff className={cn('size-3.5', tone)} aria-hidden />
+  return <span className={cn('size-2.5 rounded-full', BOARD_STYLE[state].dot)} />
+}
 
 const ORDER: BoardState[] = ['active', 'away', 'camera_error', 'inference_error', 'disconnected']
 
@@ -26,13 +35,16 @@ export function VisionPage() {
         desc="응시자 PC에서 YOLO로 판단한 상태만 수신합니다 (영상 없음). 진도·점수는 표시하지 않습니다."
         actions={<span className="text-xs text-slate-500">{POLL_MS / 1000}초마다 갱신 · {dateTime(b.generatedAt)}</span>}
       />
-      <div className="mb-3 flex flex-wrap gap-3 text-xs">
-        {ORDER.map((s) => (
-          <span key={s} className="flex items-center gap-1.5">
-            <span className={cn('size-2.5 rounded-full', BOARD_STYLE[s].dot)} /> {BOARD_LABEL[s]}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        {ORDER.map((st) => (
+          <span key={st} className="flex items-center gap-1.5">
+            <StateMark state={st} /> {BOARD_LABEL[st]}
           </span>
         ))}
-        <span className="text-slate-400">· 자리 비움 10초 · 추론 장애 15초 · 연결 끊김 30초 기준 · 이석 확인 중·판정 보류는 자리 비움으로 세지 않음 · 자동 감점·실격 없음</span>
+        <details className="text-slate-400">
+          <summary className="cursor-pointer select-none hover:text-slate-600">판정 기준</summary>
+          <p className="mt-1 max-w-3xl">자리 비움 10초 · 추론 장애 15초 · 연결 끊김 30초 기준. 이석 확인 중·판정 보류는 자리 비움으로 세지 않습니다. 자동 감점·실격은 없습니다.</p>
+        </details>
       </div>
 
       <div className="space-y-4">
@@ -53,23 +65,31 @@ export function VisionPage() {
           >
             {c.candidates.length ? (
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                {c.candidates.map((x) => (
-                  <div key={x.exam_session_id} className={cn('rounded-lg border-2 p-3', BOARD_STYLE[x.state].bg)}>
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">{x.learnerName}</span>
-                      <span className={cn('flex items-center gap-1 text-xs font-semibold', BOARD_STYLE[x.state].text)}>
-                        <span className={cn('size-2.5 rounded-full', BOARD_STYLE[x.state].dot)} /> {x.stateLabel}
-                      </span>
+                {c.candidates.map((x) => {
+                  const model = x.modelVersion ? x.modelVersion.replace(/^yolox?-nano-/, '').toUpperCase() : '-'
+                  return (
+                    <div key={x.exam_session_id} title={x.exam_session_id} className={cn('rounded-lg border-2 p-3', BOARD_STYLE[x.state].bg)}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium">{x.learnerName}</span>
+                        <span className={cn('flex shrink-0 items-center gap-1 text-xs font-semibold', BOARD_STYLE[x.state].text)}>
+                          <StateMark state={x.state} /> {x.stateLabel}
+                        </span>
+                      </div>
+                      {x.state === 'active' ? (
+                        // 정상일 때는 한 줄 요약. 문제가 있는 카드만 자세한 수치를 펼쳐 보여 준다
+                        <div className="mt-1.5 text-[11px] text-slate-500">
+                          {secondsAgo(x.lastHeartbeatAt)} 수신 · <span className="font-mono">{model}</span> · {x.fps}fps
+                        </div>
+                      ) : (
+                        <div className="mt-2 grid grid-cols-2 gap-x-2 text-[11px] text-slate-600">
+                          <span>마지막 수신</span><span className="text-right font-medium">{secondsAgo(x.lastHeartbeatAt)}</span>
+                          <span>마지막 추론</span><span className="text-right font-medium">{secondsAgo(x.lastInferenceAt)}</span>
+                          <span>모델 · FPS</span><span className="text-right font-mono">{model} · {x.fps}</span>
+                        </div>
+                      )}
                     </div>
-                    <div className="mt-2 grid grid-cols-2 gap-x-2 text-[11px] text-slate-500">
-                      <span>마지막 수신</span><span className="text-right">{secondsAgo(x.lastHeartbeatAt)}</span>
-                      <span>마지막 추론</span><span className="text-right">{secondsAgo(x.lastInferenceAt)}</span>
-                      <span>모델</span><span className="text-right font-mono">{x.modelVersion ? x.modelVersion.replace(/^yolox?-nano-/, '').toUpperCase() : '-'}</span>
-                      <span>FPS</span><span className="text-right">{x.fps}</span>
-                    </div>
-                    <div className="mt-1 truncate font-mono text-[9px] text-slate-400">{x.exam_session_id}</div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             ) : (
               <Empty>응시 중인 수강생이 없습니다.</Empty>
