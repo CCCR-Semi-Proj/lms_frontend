@@ -1,10 +1,10 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { GraduationCap } from 'lucide-react'
+import { ArrowRight, BookOpen, CheckCircle2, GraduationCap, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { authApi } from '@/api/endpoints'
 import type { Role } from '@/api/types'
-import { Badge, Button, ErrorBox, Input, Label } from '@/components/ui'
+import { Badge, Button, ErrorBox, Input } from '@/components/ui'
 import { NAV } from '@/routes/nav'
 import { useAuth } from '@/stores/auth'
 import { useCourse } from '@/stores/course'
@@ -30,61 +30,62 @@ export function LoginPage() {
   })
 
   return (
-    <div className="grid min-h-full place-items-center bg-gradient-to-br from-brand-50 to-slate-100 p-6">
-      <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-xl md:grid-cols-2">
-        <div className="bg-brand-700 p-8 text-white">
-          <div className="flex items-center gap-2">
-            <GraduationCap className="size-7" />
-            <span className="text-lg font-bold">CloudPass LMS</span>
-          </div>
-          <p className="mt-6 text-2xl font-bold leading-snug">AWS 자격시험 대비<br />AI 학습 서비스</p>
-          <p className="mt-3 text-sm text-brand-100">로그인한 계정의 역할에 따라 첫 화면과 메뉴가 달라집니다. 수강생은 학습자 모드, 강사·관리자는 운영자 모드로 들어갑니다.</p>
+    <main className="flex min-h-full items-center bg-[#f4f7fb] px-5 py-6 sm:px-8">
+      <div className="mx-auto w-full max-w-6xl">
+        <div className="mb-5 flex items-center gap-2.5 text-slate-900">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-brand-600 text-white"><GraduationCap className="size-6" /></span>
+          <span className="text-lg font-bold tracking-tight">CloudPass <span className="font-medium text-slate-400">LMS</span></span>
         </div>
 
-        <div className="p-8">
-          <h2 className="text-lg font-bold">로그인</h2>
-          <form
-            className="mt-4 space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              m.mutate({ email, password })
-            }}
-          >
-            <div>
-              <Label>이메일</Label>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="learner1@lms.test" />
+        <div className="grid overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_20px_70px_-30px_rgba(30,50,90,0.25)] lg:grid-cols-[1fr_1fr]">
+          <section className="relative hidden overflow-hidden bg-[#edf3ff] px-7 py-8 sm:px-10 lg:flex lg:flex-col lg:justify-between">
+            <div className="relative z-10">
+              <span className="text-sm font-semibold text-brand-700">AWS 자격증 학습</span>
+              <h1 className="mt-5 text-3xl font-bold leading-[1.35] tracking-tight text-slate-900 sm:text-4xl">오늘의 학습이<br /><span className="text-brand-600">합격의 자신감</span>으로</h1>
+              <p className="mt-4 text-sm leading-7 text-slate-600 sm:text-base">개념 학습부터 문제 풀이까지,<br />CloudPass와 함께 차근차근 준비하세요.</p>
             </div>
-            <div>
-              <Label hint="(목 모드: 아무 값이나 입력)">비밀번호</Label>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <div className="relative z-10 mt-8 hidden gap-3 sm:grid-cols-2 lg:grid">
+              <div className="rounded-2xl border border-white/80 bg-white/80 p-4"><BookOpen className="size-5 text-brand-600" /><p className="mt-3 text-sm font-semibold text-slate-800">체계적인 학습</p><p className="mt-1 text-xs leading-5 text-slate-500">단원별로 차근차근</p></div>
+              <div className="rounded-2xl border border-white/80 bg-white/80 p-4"><Sparkles className="size-5 text-brand-600" /><p className="mt-3 text-sm font-semibold text-slate-800">AI 학습 도우미</p><p className="mt-1 text-xs leading-5 text-slate-500">궁금한 내용을 바로 확인</p></div>
             </div>
-            <ErrorBox error={m.error} />
-            <Button className="w-full" loading={m.isPending}>
-              로그인
-            </Button>
-          </form>
+            <div aria-hidden="true" className="absolute -right-24 -top-24 size-72 rounded-full border-[48px] border-white/30" />
+            <div aria-hidden="true" className="absolute -bottom-28 left-10 size-64 rounded-full bg-brand-100/60 blur-3xl" />
+          </section>
 
-          <div className="mt-6">
-            <div className="mb-2 text-xs font-semibold text-slate-500">테스트 계정 (클릭하면 바로 로그인)</div>
-            <div className="space-y-1.5">
-              {accounts.data?.map((a) => (
-                <button
-                  key={a.email}
-                  onClick={() => m.mutate({ email: a.email, password: 'mock' })}
-                  className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:border-brand-500 hover:bg-brand-50"
-                >
-                  <span className="flex items-center gap-2">
-                    <Badge tone={ROLE_TONE[a.role]}>{ROLE_LABEL[a.role]}</Badge>
-                    <span className="font-medium">{a.name}</span>
-                    <span className="text-xs text-slate-400">{a.email}</span>
-                  </span>
-                  <span className="text-xs text-slate-500">{a.description}</span>
-                </button>
-              ))}
+          <section className="flex items-center px-7 py-8 sm:px-10 lg:px-12">
+            <div className="w-full">
+              <div className="mb-6"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-600">Welcome back</p><h2 className="mt-3 text-2xl font-bold tracking-tight text-slate-900">로그인</h2><p className="mt-2 text-sm text-slate-500">계정에 로그인하고 학습을 이어가세요.</p></div>
+              <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); m.mutate({ email, password }) }}>
+                <div>
+                  <label htmlFor="login-email" className="mb-2 block text-sm font-semibold text-slate-700">이메일</label>
+                  <Input id="login-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일을 입력하세요" className="h-12 border-slate-200 px-4" required />
+                </div>
+                <div>
+                  <label htmlFor="login-password" className="mb-2 block text-sm font-semibold text-slate-700">비밀번호</label>
+                  <Input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호를 입력하세요" className="h-12 border-slate-200 px-4" required />
+                  {import.meta.env.VITE_API_MODE === 'mock' && <p className="mt-2 text-xs text-slate-400">목 모드에서는 비밀번호에 아무 값이나 입력하세요.</p>}
+                </div>
+                <ErrorBox error={m.error} />
+                <Button className="h-12 w-full !rounded-xl !text-sm !font-semibold" loading={m.isPending}>로그인 <ArrowRight className="size-4" /></Button>
+              </form>
+              {accounts.data && accounts.data.length > 0 && (
+                <details className="mt-6 border-t border-slate-100 pt-5">
+                  <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-500"><CheckCircle2 className="size-3.5" /> 테스트 계정으로 시작하기</summary>
+                  <div className="mt-3 max-h-40 space-y-2 overflow-y-auto">
+                    {accounts.data.map((a) => (
+                      <button key={a.email} type="button" disabled={m.isPending} onClick={() => m.mutate({ email: a.email, password: 'mock' })} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm transition-colors hover:border-brand-500 hover:bg-brand-50 disabled:opacity-50">
+                        <span className="flex flex-wrap items-center gap-2"><Badge tone={ROLE_TONE[a.role]}>{ROLE_LABEL[a.role]}</Badge><span className="font-medium text-slate-700">{a.name}</span><span className="text-xs text-slate-400">{a.email}</span></span>
+                        <span className="text-xs text-slate-500">{a.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
             </div>
-          </div>
+          </section>
         </div>
+        <p className="mt-4 text-center text-xs text-slate-400">© CloudPass LMS</p>
       </div>
-    </div>
+    </main>
   )
 }
