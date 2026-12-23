@@ -401,25 +401,31 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
     setFile(f)
   }
 
+  const sorted = [...docs].sort((x, y) => Number(y.status === 'failed') - Number(x.status === 'failed'))
+  const failed = docs.filter((d) => d.status === 'failed').length
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-      <Card title="문서와 임베딩 상태" bodyClassName="p-0" actions={<Button size="sm" variant="ghost" onClick={onRefresh}><RefreshCw className="size-3.5" /></Button>}>
+    <div className="space-y-4">
+      <Card
+        title={<span className="flex items-center gap-2">문서와 임베딩 상태 {failed > 0 && <Badge tone="red">실패 {failed}건</Badge>}</span>}
+        bodyClassName="p-0"
+        actions={<Button size="sm" variant="ghost" onClick={onRefresh}><RefreshCw className="size-3.5" /></Button>}
+      >
         {loading ? <Spinner /> : docs.length ? (
           <Table head={['문서', '버전', '상태', '청크', '시도', '갱신', '']}>
-            {docs.map((d) => (
-              <tr key={`${d.docId}-${d.version}`}>
+            {sorted.map((d) => (
+              <tr key={`${d.docId}-${d.version}`} className={cn(d.status === 'failed' && 'bg-rose-50/50')}>
                 <Td>
                   <div className="font-medium">{d.title}</div>
-                  <div className="break-all font-mono text-[10px] text-slate-400">{d.s3Key}</div>
+                  <div className="font-mono text-[11px] text-slate-400" title={d.s3Key}>{d.s3Key.split('/').slice(-2).join('/')}</div>
                   {d.error && <div className="mt-1 text-xs text-rose-600">{d.error}</div>}
                 </Td>
-                <Td>v{d.version}</Td>
-                <Td><Badge tone={(STATUS[d.status] ?? ['gray', 'gray'])[1]}>{(STATUS[d.status] ?? [d.status])[0]}</Badge></Td>
+                <Td className="whitespace-nowrap">v{d.version}</Td>
+                <Td><Badge className="whitespace-nowrap" tone={(STATUS[d.status] ?? ['gray', 'gray'])[1]}>{(STATUS[d.status] ?? [d.status])[0]}</Badge></Td>
                 <Td>{d.chunkCount}</Td>
                 <Td>{d.attempts}</Td>
                 <Td className="whitespace-nowrap text-xs text-slate-500">{dateTime(d.updatedAt)}</Td>
                 <Td>
-                  <Button size="sm" variant={d.status === 'failed' ? 'primary' : 'secondary'} disabled={d.status !== 'failed'} onClick={() => reprocess.mutate(d.docId)}>재처리</Button>
+                  <Button size="sm" className="whitespace-nowrap" variant={d.status === 'failed' ? 'primary' : 'secondary'} disabled={d.status !== 'failed'} onClick={() => reprocess.mutate(d.docId)}>재처리</Button>
                 </Td>
               </tr>
             ))}
@@ -430,23 +436,50 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
         <ErrorBox error={reprocess.error} className="m-3" />
       </Card>
 
-      <Card title={<span className="flex items-center gap-1.5"><Upload className="size-4" /> 자료 업로드</span>}>
-        <div className="space-y-3">
+      <Card title={<span className="flex items-center gap-1.5"><Upload className="size-4" /> 자료 업로드 <span className="text-xs font-normal text-slate-400">· {unit.title}</span></span>}>
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_260px]">
           <div>
-            <Label>파일</Label>
-            <Input key={fileKey} type="file" accept=".pdf,.md,.markdown,application/pdf,text/markdown" onChange={(e) => pickFile(e.target.files?.[0])} />
-            <p className="mt-1 text-[11px] text-slate-400">PDF·Markdown(.pdf, .md, .markdown) 파일을 최대 10 MiB까지 올릴 수 있습니다. Markdown은 UTF-8이어야 합니다. 이미지로만 된 PDF는 텍스트를 추출하지 못해 처리에 실패합니다.</p>
-            {fileError && <p className="mt-1 text-[11px] text-rose-600">{fileError}</p>}
+            <DropZone key={fileKey} file={file} error={fileError} onPick={pickFile} onClear={() => { setFile(null); setFileKey((k) => k + 1) }} />
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-400">Markdown은 UTF-8이어야 합니다. 이미지로만 된 PDF는 텍스트를 추출하지 못해 처리에 실패합니다.</p>
           </div>
-          <div>
-            <Label>제목</Label>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+          <div className="flex flex-col gap-3">
+            <div>
+              <Label>제목 <span className="font-normal text-slate-400">(선택)</span></Label>
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="비우면 파일 이름 사용" />
+            </div>
+            <ErrorBox error={upload.error} />
+            <Button className="mt-auto w-full" disabled={!file} loading={upload.isPending} onClick={() => upload.mutate()}>업로드</Button>
           </div>
-          <p className="text-[11px] text-slate-400">단원: {unit.title}</p>
-          <ErrorBox error={upload.error} />
-          <Button className="w-full" disabled={!file} loading={upload.isPending} onClick={() => upload.mutate()}>업로드</Button>
         </div>
       </Card>
+    </div>
+  )
+}
+
+/** 끌어다 놓거나 눌러서 고르는 파일 영역. 검증은 부모의 onPick이 한다 */
+function DropZone({ file, error, onPick, onClear }: { file: File | null; error: string; onPick: (f: File | undefined) => void; onClear: () => void }) {
+  const [over, setOver] = useState(false)
+  return (
+    <div>
+      <label
+        onDragOver={(e) => { e.preventDefault(); setOver(true) }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); onPick(e.dataTransfer.files?.[0]) }}
+        className={cn('flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 py-6 text-center text-sm transition', over ? 'border-brand-500 bg-brand-50' : 'border-slate-300 bg-slate-50/50 hover:border-brand-500 hover:bg-brand-50/50')}
+      >
+        <Upload className="size-5 text-slate-400" />
+        {file ? (
+          <span className="font-medium text-slate-800">{file.name} <span className="font-normal text-slate-400">· {(file.size / 1024).toFixed(file.size < 102400 ? 1 : 0)} KiB</span></span>
+        ) : (
+          <>
+            <span className="text-slate-700">파일을 끌어다 놓거나 <span className="font-semibold text-brand-600">클릭해서 선택</span></span>
+            <span className="text-[11px] text-slate-400">PDF · Markdown (.pdf .md .markdown), 최대 10 MiB</span>
+          </>
+        )}
+        <input type="file" className="sr-only" accept=".pdf,.md,.markdown,application/pdf,text/markdown" onChange={(e) => onPick(e.target.files?.[0])} />
+      </label>
+      {file && <button type="button" onClick={onClear} className="mt-1 text-[11px] text-slate-400 hover:text-slate-600">선택 해제</button>}
+      {error && <p className="mt-1 text-[11px] text-rose-600">{error}</p>}
     </div>
   )
 }
