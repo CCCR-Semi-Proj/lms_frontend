@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bot, CheckCircle2, Send, UserRound } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { BookOpen, Bot, CheckCircle2, ChevronRight, MonitorCheck, Send, UserRound } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { appealApi, blockReportApi } from '@/api/endpoints'
 import type { Appeal, BlockReport } from '@/api/types'
 import { AiLabelBadge, ReportStatusBadge } from '@/components/status'
-import { Badge, Card, cn, PageHeader, ReceiptNo, Spinner, Tabs } from '@/components/ui'
+import { Badge, cn, Modal, PageHeader, ReceiptNo, Spinner, Tabs } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 import { useAuth } from '@/stores/auth'
 import { AppealStatus } from './QuizPage'
@@ -52,26 +52,29 @@ export function MyRequestsPage() {
   const [tab, setTab] = useState<'appeal' | 'report'>('appeal')
   const appeals = useQuery({ queryKey: ['appeals'], queryFn: appealApi.mine, refetchInterval: 10_000 })
   const reports = useQuery({ queryKey: ['block-reports'], queryFn: blockReportApi.mine, refetchInterval: 10_000 })
-
-  // 이 화면에 들어올 때 처음 본 결과는 '새 결과'로 표시하고, 동시에 확인한 것으로 기록한다(사이드바 알림이 꺼짐)
-  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set())
-  const decidedIds = [...(appeals.data?.filter(isDecidedAppeal) ?? []), ...(reports.data?.filter(isDecidedReport) ?? [])].map((x) => x.id)
-  const seenKey = decidedIds.join(',')
-  useEffect(() => {
-    if (!seenKey) return
-    const seen = readSeen(user.id)
-    const ids = seenKey.split(',')
-    const newOnes = ids.filter((id) => !seen.has(id))
-    if (newOnes.length) setFresh((prev) => new Set([...prev, ...newOnes]))
-    markSeen(user.id, ids)
-  }, [seenKey, user.id])
+  const [openId, setOpenId] = useState<string | null>(null)
+  // 결과는 상세를 열었을 때 확인한 것으로 기록한다. 목록에서 결과 한 줄만 본 건은 '새 결과'로 남는다
+  const [, bump] = useState(0)
+  const seen = readSeen(user.id)
+  const fresh: ReadonlySet<string> = new Set(
+    [...(appeals.data?.filter(isDecidedAppeal) ?? []), ...(reports.data?.filter(isDecidedReport) ?? [])].map((x) => x.id).filter((id) => !seen.has(id)),
+  )
+  const open = (id: string) => {
+    setOpenId(id)
+    if (fresh.has(id)) {
+      markSeen(user.id, [id])
+      bump((n) => n + 1)
+    }
+  }
+  const openAppeal = appeals.data?.find((a) => a.id === openId)
+  const openReport = reports.data?.find((r) => r.id === openId)
 
   const freshAppeals = appeals.data?.filter((a) => fresh.has(a.id)).length ?? 0
   const freshReports = reports.data?.filter((r) => fresh.has(r.id)).length ?? 0
 
   return (
     <>
-      <PageHeader title="이의신청·신고 내역" desc="강사의 최종 판단과 사유를 확인합니다." />
+      <PageHeader title="이의신청·신고 내역" desc="강사의 최종 판단과 사유를 확인합니다. 항목을 누르면 자세히 볼 수 있어요." />
       <Tabs
         value={tab}
         onChange={setTab}
@@ -80,23 +83,120 @@ export function MyRequestsPage() {
           { value: 'report', label: <span className="flex items-center gap-1.5">차단 신고 ({reports.data?.length ?? 0}){freshReports > 0 && <span className="size-2 rounded-full bg-rose-500" />}</span> },
         ]}
       />
-      <div className="mt-4 space-y-3">
+      <div className="mt-4 space-y-2">
         {tab === 'appeal' &&
-          (appeals.isLoading ? <Spinner /> : appeals.data?.length ? sortRequests(appeals.data, isDecidedAppeal, fresh).map((a) => <AppealCard key={a.id} a={a} fresh={fresh.has(a.id)} />) : (
+          (appeals.isLoading ? <Spinner /> : appeals.data?.length ? sortRequests(appeals.data, isDecidedAppeal, fresh).map((a) => <AppealRow key={a.id} a={a} fresh={fresh.has(a.id)} onOpen={() => open(a.id)} />) : (
             <EmptyGuide>
               서술형 채점 결과가 납득되지 않으면 <b>단원 문제 풀기</b>의 채점 결과에서 이의신청할 수 있어요.
               <Link to="/quiz" className="mt-2 block font-medium text-brand-700">단원 문제 풀기로 이동 →</Link>
             </EmptyGuide>
           ))}
         {tab === 'report' &&
-          (reports.isLoading ? <Spinner /> : reports.data?.length ? sortRequests(reports.data, isDecidedReport, fresh).map((r) => <ReportCard key={r.id} r={r} fresh={fresh.has(r.id)} />) : (
+          (reports.isLoading ? <Spinner /> : reports.data?.length ? sortRequests(reports.data, isDecidedReport, fresh).map((r) => <ReportRow key={r.id} r={r} fresh={fresh.has(r.id)} onOpen={() => open(r.id)} />) : (
             <EmptyGuide>
               AI 튜터가 학습 질문을 잘못 막았다면 차단된 답변의 <b>잘못 차단됐어요</b> 버튼으로 신고할 수 있어요.
               <Link to="/learn" className="mt-2 block font-medium text-brand-700">학습하러 가기 →</Link>
             </EmptyGuide>
           ))}
       </div>
+
+      <Modal open={!!(openAppeal || openReport)} onClose={() => setOpenId(null)} title={openAppeal ? '서술형 이의신청' : '학습 질문 차단 신고'} width="max-w-2xl">
+        <div className="max-h-[70vh] overflow-y-auto pr-1">
+          {openAppeal && <AppealDetail a={openAppeal} />}
+          {openReport && <ReportDetail r={openReport} />}
+        </div>
+      </Modal>
     </>
+  )
+}
+
+/** 목록의 한 줄: 무엇을 냈고, 지금 어떤 상태이고, 결과가 무엇인지 */
+function SummaryRow({ fresh, title, status, result, meta, onOpen }: { fresh: boolean; title: string; status: React.ReactNode; result: React.ReactNode; meta: React.ReactNode; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={cn('flex w-full items-center gap-4 rounded-xl border bg-white px-4 py-3 text-left shadow-sm hover:border-brand-500', fresh ? 'border-rose-300 ring-2 ring-rose-100' : 'border-slate-200')}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          {fresh && <NewBadge />}
+          <span className="truncate font-medium text-slate-800">{title}</span>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          {status}
+          <span className="text-slate-700">{result}</span>
+        </div>
+      </div>
+      <div className="shrink-0 text-right text-[11px] text-slate-400">{meta}</div>
+      <ChevronRight className="size-4 shrink-0 text-slate-300" />
+    </button>
+  )
+}
+
+/** 현재 단계 하나만 아이콘+글자로 */
+function StepLabel({ status, decided, label }: { status: string; decided: boolean; label?: string }) {
+  const S = STEPS[stepOf(status, decided)]
+  return (
+    <span className={cn('flex items-center gap-1 font-medium', decided ? 'text-emerald-600' : 'text-brand-600')}>
+      <S.icon className="size-3.5" /> {label ?? (decided ? '결과' : `${S.label} 중`)}
+    </span>
+  )
+}
+
+function AppealRow({ a, fresh, onOpen }: { a: Appeal; fresh: boolean; onOpen: () => void }) {
+  const decided = isDecidedAppeal(a)
+  const result = !decided
+    ? `결정 전까지 기존 ${a.originalScore}점 유지`
+    : a.status === 'corrected'
+      ? `${a.originalScore}점 → ${a.decision?.decisionScore ?? a.finalScore}점 정정`
+      : `기존 ${a.originalScore}점 유지`
+  return (
+    <SummaryRow
+      fresh={fresh}
+      title={a.question.prompt}
+      status={<StepLabel status={a.status} decided={decided} label={decided ? (a.status === 'corrected' ? '점수 정정' : '점수 유지') : undefined} />}
+      result={result}
+      meta={dateTime(a.createdAt)}
+      onOpen={onOpen}
+    />
+  )
+}
+
+const RERUN_RESULT: Record<ReturnType<typeof rerunState>, string> = {
+  none: '',
+  released: '다시 만든 답변 공개됨',
+  no_answer: '공개할 답변 없음',
+  waiting_exam: '시험이 끝나면 답변 공개',
+  running: '답변 다시 만드는 중',
+}
+
+function ReportRow({ r, fresh, onOpen }: { r: BlockReport; fresh: boolean; onOpen: () => void }) {
+  const decided = isDecidedReport(r)
+  const result = !decided ? '검토 중에는 차단이 유지됩니다' : r.status === 'upheld' ? '강사 사유를 확인하세요' : RERUN_RESULT[rerunState(r)]
+  return (
+    <SummaryRow
+      fresh={fresh}
+      title={`"${r.question}"`}
+      status={<StepLabel status={r.status} decided={decided} label={decided ? (r.status === 'upheld' ? '차단 유지' : '오탐 확정') : undefined} />}
+      result={result}
+      meta={<span className="flex items-center justify-end gap-1">{r.context.mode === 'exam' ? <MonitorCheck className="size-3" /> : <BookOpen className="size-3" />}{r.context.mode === 'exam' ? '시험 중' : '학습 중'} · {dateTime(r.createdAt)}</span>}
+      onOpen={onOpen}
+    />
+  )
+}
+
+function AppealDetail({ a }: { a: Appeal }) {
+  return (
+    <div className="space-y-3 text-sm">
+      <Steps current={stepOf(a.status, isDecidedAppeal(a))} />
+      <div>
+        <div className="text-xs font-semibold text-slate-500">문항</div>
+        <p className="mt-0.5 font-medium">{a.question.prompt}</p>
+      </div>
+      <AppealStatus appeal={a} />
+      <div className="text-[11px] text-slate-400">신청 {dateTime(a.createdAt)}</div>
+    </div>
   )
 }
 
@@ -104,27 +204,14 @@ function EmptyGuide({ children }: { children: React.ReactNode }) {
   return <div className="rounded-lg border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">{children}</div>
 }
 
-function AppealCard({ a, fresh }: { a: Appeal; fresh: boolean }) {
+function ReportDetail({ r }: { r: BlockReport }) {
   return (
-    <Card
-      className={cn(fresh && 'ring-2 ring-rose-200')}
-      title={<span className="flex items-center gap-2">{fresh && <NewBadge />}<span>{a.question.prompt}</span></span>}
-      actions={<span className="whitespace-nowrap text-xs text-slate-400">{dateTime(a.createdAt)}</span>}
-    >
-      <div className="mb-3"><Steps current={stepOf(a.status, isDecidedAppeal(a))} /></div>
-      <AppealStatus appeal={a} />
-    </Card>
-  )
-}
-
-function ReportCard({ r, fresh }: { r: BlockReport; fresh: boolean }) {
-  return (
-    <Card
-      className={cn(fresh && 'ring-2 ring-rose-200')}
-      title={<span className="flex items-center gap-2">{fresh && <NewBadge />}<span>"{r.question}"</span></span>}
-      actions={<ReportStatusBadge status={r.status} />}
-    >
+    <>
       <div className="space-y-2 text-sm">
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-base font-medium">"{r.question}"</p>
+          <ReportStatusBadge status={r.status} />
+        </div>
         <Steps current={stepOf(r.status, isDecidedReport(r))} />
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <Badge tone={r.context.mode === 'exam' ? 'red' : 'blue'}>{r.context.mode === 'exam' ? '모의시험 중' : '학습 중'}</Badge>
@@ -134,7 +221,7 @@ function ReportCard({ r, fresh }: { r: BlockReport; fresh: boolean }) {
         <div className="text-slate-600">신고 사유: {r.reporterReason}</div>
         {r.aiClassification && (
           <div className="flex items-start gap-2 text-xs text-slate-500">
-            <AiLabelBadge label={r.aiClassification.label} /> <span>{r.aiClassification.rationale}</span>
+            <span className="shrink-0 whitespace-nowrap"><AiLabelBadge label={r.aiClassification.label} /></span> <span>{r.aiClassification.rationale}</span>
           </div>
         )}
         {r.status === 'pending_instructor' && !r.decision && <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">담당 강사가 검토 중입니다. 검토 중에는 차단이 유지됩니다.</div>}
@@ -159,7 +246,7 @@ function ReportCard({ r, fresh }: { r: BlockReport; fresh: boolean }) {
         <RerunNotice r={r} />
         <ReceiptNo id={r.id} />
       </div>
-    </Card>
+    </>
   )
 }
 
