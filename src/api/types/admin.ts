@@ -118,6 +118,13 @@ export interface AdminQuestion {
   maxScore: number
 }
 
+export interface AdminQuestionDetail extends AdminQuestion {
+  choices: string[] | null
+  correctChoice: number | null
+  explanation: string | null
+  rubric: unknown[] | null
+}
+
 /* ---------- 하네스 규칙 ---------- */
 export type HarnessStage = 'pre' | 'post' | 'limit'
 

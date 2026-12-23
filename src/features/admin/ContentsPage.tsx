@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileJson, FolderPlus, Plus, RefreshCw, Upload } from 'lucide-react'
+import { ChevronDown, ChevronUp, FileJson, FolderPlus, Plus, RefreshCw, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { adminApi } from '@/api/endpoints'
 import type { AdminUnit, ContentDocument, ContentStatus, Course, ImportSectionsRequest } from '@/api/types'
@@ -281,6 +281,8 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
 function QuestionsTab({ unit }: { unit: AdminUnit }) {
   const qc = useQueryClient()
   const questions = useQuery({ queryKey: ['admin', 'questions', unit.id], queryFn: () => adminApi.unitQuestions(unit.id) })
+  const [expanded, setExpanded] = useState(true)
+  const [selectedQuestion, setSelectedQuestion] = useState<string | null>(null)
   const [json, setJson] = useState('')
   const [parseError, setParseError] = useState('')
   const refresh = () => {
@@ -306,26 +308,28 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
   }
   return (
     <div className="space-y-4">
-    <Card title="문제 목록" bodyClassName="p-0">
+    {selectedQuestion && <QuestionDetail unitId={unit.id} questionId={selectedQuestion} onClose={() => setSelectedQuestion(null)} />}
+    <Card title="문제 목록" bodyClassName="p-0" actions={<Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls="unit-question-list" onClick={() => setExpanded((v) => !v)}>{expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{expanded ? '접기' : '펼치기'}</Button>}>
+      {expanded && <div id="unit-question-list">
       <p className="px-4 pt-4 text-xs text-slate-500">활성 문제만 새 단원 문제와 모의시험에 출제됩니다. 삭제한 문제의 기존 풀이 이력은 유지됩니다.</p>
       <ErrorBox error={questions.error} className="m-4" />
       <ErrorBox error={deactivate.error} className="m-4" />
       {questions.isLoading ? <Spinner /> : questions.data?.length ? (
-        <Table head={['문제 ID', '문제', '유형', '난이도', '상태', '']}>
+        <ul className="divide-y divide-slate-100 mt-3">
           {questions.data.map((question) => (
-            <tr key={question.id}>
-              <Td className="font-mono text-xs">{question.id}</Td>
-              <Td>{question.prompt}</Td>
-              <Td>{question.questionType === 'mcq' ? '객관식' : '서술형'}</Td>
-              <Td>{question.difficulty ?? '-'}</Td>
-              <Td><Badge tone={question.isActive ? 'green' : 'gray'}>{question.isActive ? '활성' : '비활성'}</Badge></Td>
-              <Td>{question.isActive && <Button size="sm" variant="secondary" disabled={deactivate.isPending} onClick={() => {
+            <li key={question.id} className="flex items-start gap-3 px-4 py-3 hover:bg-slate-50">
+              <button type="button" onClick={() => setSelectedQuestion(question.id)} className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-brand-500" aria-label={`${question.prompt} 상세 보기`}>
+                <span className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-mono">{question.id}</span><Badge>{question.questionType === 'mcq' ? '객관식' : '서술형'}</Badge><Badge tone={question.isActive ? 'green' : 'gray'}>{question.isActive ? '활성' : '비활성'}</Badge><span>{question.difficulty ?? '난이도 미설정'} · {question.maxScore}점</span></span>
+                <span className="mt-2 block line-clamp-2 text-sm font-medium text-slate-800">{question.prompt}</span>
+              </button>
+              {question.isActive && <Button size="sm" variant="secondary" disabled={deactivate.isPending} onClick={() => {
                 if (window.confirm('이 문제를 비활성화할까요? 새 문제에서는 제외되며 기존 풀이 이력은 유지됩니다.')) deactivate.mutate(question.id)
-              }}>삭제</Button>}</Td>
-            </tr>
+              }}>삭제</Button>}
+            </li>
           ))}
-        </Table>
+        </ul>
       ) : !questions.error && <p className="p-4 text-sm text-slate-500">등록된 문제가 없습니다.</p>}
+      </div>}
     </Card>
     <Card title="단원 문제 JSON 일괄 등록">
       <div className="space-y-3">
@@ -340,6 +344,29 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
       </div>
     </Card>
     </div>
+  )
+}
+
+function QuestionDetail({ unitId, questionId, onClose }: { unitId: string; questionId: string; onClose: () => void }) {
+  const detail = useQuery({ queryKey: ['admin', 'question', unitId, questionId], queryFn: () => adminApi.unitQuestion(unitId, questionId) })
+  const q = detail.data
+  return (
+    <Modal open onClose={onClose} title="문제 상세" width="max-w-2xl">
+      <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
+        {detail.isLoading && <Spinner />}
+        <ErrorBox error={detail.error} />
+        {q && <>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-mono">{q.id}</span><Badge>{q.questionType === 'mcq' ? '객관식' : '서술형'}</Badge><Badge tone={q.isActive ? 'green' : 'gray'}>{q.isActive ? '활성' : '비활성'}</Badge><span>{q.difficulty ?? '난이도 미설정'} · {q.maxScore}점</span></div>
+          <div><h4 className="mb-2 text-xs font-semibold text-slate-500">문제</h4><p className="whitespace-pre-wrap text-sm leading-6 text-slate-900">{q.prompt}</p></div>
+          {q.questionType === 'mcq' && <div><h4 className="mb-2 text-xs font-semibold text-slate-500">보기와 정답</h4><ol className="space-y-2">{q.choices?.map((choice, index) => <li key={index} className={cn('flex gap-3 rounded-lg border px-3 py-2 text-sm', index === q.correctChoice ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700')}><span className="font-semibold">{index + 1}.</span><span className="flex-1 whitespace-pre-wrap">{choice}</span>{index === q.correctChoice && <Badge tone="green">정답</Badge>}</li>)}</ol></div>}
+          {q.questionType === 'essay' && <div><h4 className="mb-2 text-xs font-semibold text-slate-500">채점 기준</h4>{q.rubric?.length ? <div className="space-y-2">{q.rubric.map((value, index) => {
+            const row = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+            return <div key={index} className="rounded-lg border border-slate-200 p-3 text-sm"><p className="font-medium text-slate-800">{typeof row?.criterion === 'string' ? row.criterion : '채점 기준'}</p>{typeof row?.points === 'number' && <p className="mt-1 text-xs text-slate-500">배점 {row.points}점</p>}{typeof row?.acceptedAnswer === 'string' && <p className="mt-2 whitespace-pre-wrap text-slate-600">인정 답안: {row.acceptedAnswer}</p>}{Array.isArray(row?.strict) && <p className="mt-2 text-slate-600">필수 키워드: {row.strict.filter((v): v is string => typeof v === 'string').join(', ')}</p>}</div>
+          })}</div> : <p className="text-sm text-slate-500">등록된 채점 기준이 없습니다.</p>}</div>}
+          <div><h4 className="mb-2 text-xs font-semibold text-slate-500">해설</h4><p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm leading-6 text-slate-700">{q.explanation || '등록된 해설이 없습니다.'}</p></div>
+        </>}
+      </div>
+    </Modal>
   )
 }
 
