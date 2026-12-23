@@ -3,7 +3,7 @@ import { Bot, Flag, Send, ShieldAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { blockReportApi, tutorApi } from '@/api/endpoints'
 import type { BlockReport, TutorMessage, TutorMode, TutorResponse } from '@/api/types'
-import { Badge, Button, cn, ErrorBox, Ids, Modal, Textarea } from '@/components/ui'
+import { Badge, Button, cn, ErrorBox, Modal, Textarea } from '@/components/ui'
 import { ReportStatusBadge } from '@/components/status'
 import { AnswerWithCitations } from './CitationList'
 
@@ -51,7 +51,6 @@ export function TutorPanel({ courseId, mode, unitId, examSessionId, examQuestion
           <Bot className="size-4 text-brand-600" /> AI 튜터
           {mode === 'exam' ? <Badge tone="red">시험 모드</Badge> : <Badge tone="blue">학습 모드</Badge>}
         </div>
-        {threadId && <span className="font-mono text-[10px] text-slate-400">thread_id={threadId}</span>}
       </div>
       <div className="px-4 pt-2 text-[11px] text-slate-400">
         {mode === 'exam' ? '시험 중에는 용어·개념 설명만 허용됩니다.' : '검색 범위: 완료한 단원 + 지금 보는 단원'}
@@ -135,9 +134,6 @@ function AssistantBubble({ res, question, report, onReport }: { res: TutorRespon
               <Flag className="size-3.5" /> 잘못 차단됐어요 (오탐 신고)
             </Button>
           )}
-        </div>
-        <div className="mt-2">
-          <Ids ids={{ request_id: res.request_id, event_id: res.block.eventId }} />
         </div>
       </div>
     )

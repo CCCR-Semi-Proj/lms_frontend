@@ -66,9 +66,9 @@ export function AppShell() {
           ))}
         </nav>
         {!examLocked && <div className="space-y-1 border-t border-slate-100 p-3">
-          <NavLink to="/dev/rbac" className={({ isActive }) => cn('flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs', isActive ? 'bg-amber-50 text-amber-800' : 'text-slate-500 hover:bg-slate-50')}>
+          {(IS_MOCK || user.role === 'admin') && <NavLink to="/dev/rbac" className={({ isActive }) => cn('flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs', isActive ? 'bg-amber-50 text-amber-800' : 'text-slate-500 hover:bg-slate-50')}>
             <FlaskConical className="size-3.5" /> 권한 검증 콘솔
-          </NavLink>
+          </NavLink>}
           {IS_MOCK && (
             <button onClick={resetMock} className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-xs text-slate-500 hover:bg-slate-50">
               <RotateCcw className="size-3.5" /> 목 데이터 초기화

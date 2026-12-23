@@ -5,7 +5,7 @@ import { newIdempotencyKey } from '@/api/client'
 import { hitlApi } from '@/api/endpoints'
 import type { Appeal, BlockReport } from '@/api/types'
 import { AiLabelBadge, AppealStatusBadge, ReportStatusBadge } from '@/components/status'
-import { Badge, Button, Card, cn, Empty, ErrorBox, Ids, Input, Label, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, ErrorBox, Input, ReceiptNo, Label, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 
 export function InboxPage() {
@@ -20,7 +20,7 @@ export function InboxPage() {
 
   return (
     <>
-      <PageHeader title="HITL 승인함" desc="담당 과목에서 배정된 요청만 표시됩니다. 결정하면 대기 중인 LangGraph 실행이 같은 thread_id로 재개됩니다." />
+      <PageHeader title="HITL 승인함" desc="담당 과목에서 배정된 요청만 표시됩니다. 결정하면 신청자에게 결과와 사유가 표시됩니다." />
       <Tabs
         value={tab}
         onChange={setTab}
@@ -92,7 +92,7 @@ function AppealReview({ appeal, onDone }: { appeal: Appeal; onDone: () => void }
   const decide = (a: 'correct' | 'maintain') => m.mutate(a, { onSuccess: onDone })
 
   return (
-    <Card title={<span className="flex items-center gap-2">서술형 이의신청 <AppealStatusBadge status={appeal.status} /></span>} actions={<Ids ids={{ approval_id: appeal.id, thread_id: appeal.threadId }} />}>
+    <Card title={<span className="flex items-center gap-2">서술형 이의신청 <AppealStatusBadge status={appeal.status} /></span>} actions={<ReceiptNo id={appeal.id} />}>
       <div className="space-y-4 text-sm">
         <section>
           <div className="text-xs font-semibold text-slate-500">문항 · {appeal.question.unitTitle} ({max}점)</div>
@@ -169,7 +169,7 @@ function ReportReview({ report, onDone }: { report: BlockReport; onDone: () => v
   const action = m.variables
   const decide = (a: 'uphold' | 'false_positive') => m.mutate(a, { onSuccess: onDone })
   return (
-    <Card title={<span className="flex items-center gap-2">학습 질문 차단 신고 <ReportStatusBadge status={report.status} /></span>} actions={<Ids ids={{ approval_id: report.id, thread_id: report.threadId }} />}>
+    <Card title={<span className="flex items-center gap-2">학습 질문 차단 신고 <ReportStatusBadge status={report.status} /></span>} actions={<ReceiptNo id={report.id} />}>
       <div className="space-y-4 text-sm">
         <section className="rounded-lg bg-slate-50 p-3">
           <div className="text-xs font-semibold text-slate-500">신고 질문 · {report.userName}</div>

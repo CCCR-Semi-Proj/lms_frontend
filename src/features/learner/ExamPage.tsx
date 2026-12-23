@@ -648,7 +648,7 @@ function ExamResultView({ result, timedOut, onBack }: { result: ExamResult; time
         : null
   return (
     <>
-      <PageHeader title="모의시험 결과" desc={`응시 세션 ${result.examSessionId}`} actions={<Button variant="secondary" onClick={onBack}>모의시험 홈</Button>} />
+      <PageHeader title="모의시험 결과" actions={<Button variant="secondary" onClick={onBack}>모의시험 홈</Button>} />
       {notice && (
         <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <Clock className="size-4" /> {notice}
@@ -673,7 +673,7 @@ function ExamResultView({ result, timedOut, onBack }: { result: ExamResult; time
           {result.releasedAnswers.length ? (
             result.releasedAnswers.map((r) => (
               <div key={r.reportId} className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm">
-                <div className="text-xs text-emerald-700">오탐 확정 신고 {r.reportId}</div>
+                <div className="text-xs text-emerald-700">오탐 확정된 신고</div>
                 <div className="font-medium">Q. {r.question}</div>
                 <p className="mt-1 whitespace-pre-wrap text-slate-700">{r.answer}</p>
               </div>

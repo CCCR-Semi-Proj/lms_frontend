@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router'
 import { appealApi, learningApi, quizApi } from '@/api/endpoints'
 import { isFullScore, type Appeal, type Question, type QuizAttempt, type SubmitAnswerItem, type UnitQuizSession } from '@/api/types'
 import { AppealStatusBadge } from '@/components/status'
-import { Badge, Button, Card, cn, Empty, ErrorBox, Ids, Label, PageHeader, Select, Spinner, Textarea } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, ErrorBox, Label, ReceiptNo, PageHeader, Select, Spinner, Textarea } from '@/components/ui'
 import { dateTime, pct } from '@/lib/format'
 import { useCourseId } from './useCourseId'
 
@@ -342,7 +342,7 @@ export function AppealStatus({ appeal }: { appeal: Appeal }) {
           </div>
         </div>
       )}
-      <Ids ids={{ approval_id: appeal.id, thread_id: appeal.threadId }} />
+      <ReceiptNo id={appeal.id} />
     </div>
   )
 }
