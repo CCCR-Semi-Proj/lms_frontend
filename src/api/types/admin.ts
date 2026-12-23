@@ -105,6 +105,17 @@ export interface AdminUnit {
   summary: string
   sectionCount: number
   docCount: number
+  questionCount: number
+  isActive: boolean
+}
+
+export interface AdminQuestion {
+  id: string
+  questionType: 'mcq' | 'essay'
+  prompt: string
+  difficulty: 'easy' | 'medium' | 'hard' | null
+  isActive: boolean
+  maxScore: number
 }
 
 /* ---------- 하네스 규칙 ---------- */

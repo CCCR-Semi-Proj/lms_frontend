@@ -72,6 +72,7 @@ export function ContentsPage() {
                         <span className="text-sm font-medium text-slate-800">{u.sortOrder}. {u.title}</span>
                         <span className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
                           섹션 {u.sectionCount} · 문서 {u.docCount}
+                          {!u.isActive && <Badge tone="gray">비활성</Badge>}
                           {failed > 0 && <Badge tone="red">실패 {failed}</Badge>}
                           {processing > 0 && <Badge tone="blue">처리 중 {processing}</Badge>}
                         </span>
@@ -90,7 +91,7 @@ export function ContentsPage() {
               <>
                 <UnitHeader unit={unit} />
                 <div className="flex gap-1 border-b border-slate-200">
-                  {([['sections', `섹션 (${unit.sectionCount})`], ['questions', '단원 문제'], ['docs', `문서 (${unit.docCount})`]] as const).map(([k, label]) => (
+                  {([['sections', `섹션 (${unit.sectionCount})`], ['questions', `단원 문제 (${unit.questionCount})`], ['docs', `문서 (${unit.docCount})`]] as const).map(([k, label]) => (
                     <button
                       key={k}
                       onClick={() => setTab(k)}
@@ -118,11 +119,16 @@ function UnitHeader({ unit }: { unit: AdminUnit }) {
     mutationFn: (body: { title?: string; summary?: string }) => adminApi.updateUnit(unit.id, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'units'] }),
   })
+  const deactivate = useMutation({
+    mutationFn: () => adminApi.deactivateUnit(unit.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'units'] }),
+  })
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
         <span>{unit.courseId} · {unit.sortOrder}단원</span>
         <span className="font-mono">{unit.id}</span>
+        <Badge tone={unit.isActive ? 'green' : 'gray'}>{unit.isActive ? '활성' : '비활성'}</Badge>
       </div>
       <input
         key={`t-${unit.id}-${unit.title}`}
@@ -138,6 +144,10 @@ function UnitHeader({ unit }: { unit: AdminUnit }) {
         className="w-full rounded border border-transparent px-1 py-0.5 text-sm text-slate-600 hover:border-slate-200 focus:border-brand-500 focus:outline-none"
       />
       <ErrorBox error={edit.error} className="mt-2" />
+      <ErrorBox error={deactivate.error} className="mt-2" />
+      {unit.isActive && <Button size="sm" variant="secondary" className="mt-3" loading={deactivate.isPending} onClick={() => {
+        if (window.confirm('이 단원을 비활성화할까요? 학습과 새 출제에서 제외되지만 기존 이력과 진행 중인 시험은 유지됩니다.')) deactivate.mutate()
+      }}>단원 삭제</Button>}
     </Card>
   )
 }
@@ -269,9 +279,16 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
 }
 
 function QuestionsTab({ unit }: { unit: AdminUnit }) {
+  const qc = useQueryClient()
+  const questions = useQuery({ queryKey: ['admin', 'questions', unit.id], queryFn: () => adminApi.unitQuestions(unit.id) })
   const [json, setJson] = useState('')
   const [parseError, setParseError] = useState('')
-  const importQuestions = useMutation({ mutationFn: (questions: unknown[]) => adminApi.importQuestions(unit.id, questions) })
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['admin', 'questions', unit.id] })
+    qc.invalidateQueries({ queryKey: ['admin', 'units'] })
+  }
+  const importQuestions = useMutation({ mutationFn: (items: unknown[]) => adminApi.importQuestions(unit.id, items), onSuccess: refresh })
+  const deactivate = useMutation({ mutationFn: (id: string) => adminApi.deactivateQuestion(unit.id, id), onSuccess: refresh })
   const sample = JSON.stringify([{ question_id: 'example-001', question_type: 'mcq', prompt: '문제를 입력하세요.', difficulty: 'easy', is_active: true, max_score: 1, explanation: '정답 해설', private_grading_material: null, choices: ['보기 1', '보기 2'], correct_choice: 1, rubric: null, source_refs: [] }], null, 2)
   function run() {
     setParseError('')
@@ -288,6 +305,28 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
     }
   }
   return (
+    <div className="space-y-4">
+    <Card title="문제 목록" bodyClassName="p-0">
+      <p className="px-4 pt-4 text-xs text-slate-500">활성 문제만 새 단원 문제와 모의시험에 출제됩니다. 삭제한 문제의 기존 풀이 이력은 유지됩니다.</p>
+      <ErrorBox error={questions.error} className="m-4" />
+      <ErrorBox error={deactivate.error} className="m-4" />
+      {questions.isLoading ? <Spinner /> : questions.data?.length ? (
+        <Table head={['문제 ID', '문제', '유형', '난이도', '상태', '']}>
+          {questions.data.map((question) => (
+            <tr key={question.id}>
+              <Td className="font-mono text-xs">{question.id}</Td>
+              <Td>{question.prompt}</Td>
+              <Td>{question.questionType === 'mcq' ? '객관식' : '서술형'}</Td>
+              <Td>{question.difficulty ?? '-'}</Td>
+              <Td><Badge tone={question.isActive ? 'green' : 'gray'}>{question.isActive ? '활성' : '비활성'}</Badge></Td>
+              <Td>{question.isActive && <Button size="sm" variant="secondary" disabled={deactivate.isPending} onClick={() => {
+                if (window.confirm('이 문제를 비활성화할까요? 새 문제에서는 제외되며 기존 풀이 이력은 유지됩니다.')) deactivate.mutate(question.id)
+              }}>삭제</Button>}</Td>
+            </tr>
+          ))}
+        </Table>
+      ) : !questions.error && <p className="p-4 text-sm text-slate-500">등록된 문제가 없습니다.</p>}
+    </Card>
     <Card title="단원 문제 JSON 일괄 등록">
       <div className="space-y-3">
         <div className="flex items-center justify-between"><Label>JSON 파일 또는 붙여넣기</Label><button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setJson(sample)}>예시 넣기</button></div>
@@ -300,6 +339,7 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
         <Button disabled={!json.trim()} loading={importQuestions.isPending} onClick={run}>문제 등록</Button>
       </div>
     </Card>
+    </div>
   )
 }
 

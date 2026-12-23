@@ -24,6 +24,7 @@ export interface SeedUnit {
   sortOrder: number
   title: string
   summary: string
+  isActive?: boolean
   /** sortOrder는 배열 순서로 정한다 */
   sections: SeedSection[]
 }

@@ -54,9 +54,9 @@ function assertEnrolled(user: User, courseId: string) {
 const courseOfUnit = (unitId: string) => UNITS.find((u) => u.id === unitId)?.courseId
 
 export function buildProgress(db: MockDb, userId: string, courseId: string): ProgressReport {
-  const units = UNITS.filter((u) => u.courseId === courseId)
+  const units = UNITS.filter((u) => u.courseId === courseId && u.isActive !== false)
   // 단원 문제 답안 (QUIZ_ATTEMPTS): 객관식 정답 1·오답 0, 서술형 최종 점수 ÷ 배점
-  const attempts = db.attempts.filter((a) => a.userId === userId && courseOfUnit(a.question.unitId) === courseId)
+  const attempts = db.attempts.filter((a) => a.userId === userId && units.some((u) => u.id === a.question.unitId))
   const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
   const scoresOf = (unitId?: string) => attempts.filter((a) => !unitId || a.question.unitId === unitId).map((a) => a.finalScore / a.maxScore)
   const rows = units.map((u) => {
@@ -128,18 +128,18 @@ export const learnerHandlers = [
 
   route('get', '/courses/:courseId/units', ['learner'], ({ db, user, params }) => {
     assertEnrolled(user, params.courseId)
-    return UNITS.filter((u) => u.courseId === params.courseId).map((u) => unitSummary(db, user.id, u))
+    return UNITS.filter((u) => u.courseId === params.courseId && u.isActive !== false).map((u) => unitSummary(db, user.id, u))
   }),
 
   route('get', '/units/:unitId', ['learner'], ({ db, user, params }) => {
-    const u = UNITS.find((x) => x.id === params.unitId) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
+    const u = UNITS.find((x) => x.id === params.unitId && x.isActive !== false) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
     assertEnrolled(user, u.courseId)
     return { ...unitSummary(db, user.id, u), sections: toSections(u) } satisfies UnitDetail
   }),
 
   /* SECTION_COMPLETIONS: (user_id, section_id) 한 번만 기록 */
   route('post', '/units/:unitId/sections/:sectionId/complete', ['learner'], ({ db, user, params }) => {
-    const u = UNITS.find((x) => x.id === params.unitId) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
+    const u = UNITS.find((x) => x.id === params.unitId && x.isActive !== false) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
     assertEnrolled(user, u.courseId)
     if (!u.sections.some((s) => s.id === params.sectionId)) fail(404, 'NOT_FOUND', '섹션을 찾을 수 없습니다.')
     const prog = (db.progress[user.id] ??= {})
@@ -179,7 +179,7 @@ export const learnerHandlers = [
 
   /* ---------- 단원별 확인 문제 (UNIT_QUIZ_SESSIONS · ITEMS · QUIZ_ATTEMPTS) ---------- */
   route('post', '/units/:unitId/quiz-sessions', ['learner'], ({ db, user, params }) => {
-    const unit = UNITS.find((u) => u.id === params.unitId) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
+    const unit = UNITS.find((u) => u.id === params.unitId && u.isActive !== false) ?? fail(404, 'NOT_FOUND', '단원을 찾을 수 없습니다.')
     assertEnrolled(user, unit.courseId)
     if (!userCompletedUnits(db, user.id, unit.courseId).includes(unit.id)) fail(409, 'UNIT_NOT_COMPLETED', '아직 완료하지 않은 단원입니다. 단원을 완료하면 문제를 풀 수 있습니다.')
     const picked = pickQuestions(db, user.id, unit.id)
@@ -362,7 +362,7 @@ export const learnerHandlers = [
     const existing = db.examSessions.find((s) => s.userId === user.id && s.status === 'in_progress')
     if (existing) return toExamSession(existing)
     // 과목에 속한 활성 객관식 문항에서 무작위로 뽑는다
-    const pool = QUESTION_BANK.filter((q): q is BankMcq => q.questionType === 'mcq' && q.isActive && courseOfUnit(q.unitId) === courseId)
+    const pool = QUESTION_BANK.filter((q): q is BankMcq => q.questionType === 'mcq' && q.isActive && UNITS.some((u) => u.id === q.unitId && u.courseId === courseId && u.isActive !== false))
     const picked = [...pool].sort(() => Math.random() - 0.5).slice(0, EXAM_SIZE)
     if (!picked.length) fail(404, 'NO_QUESTION', '이 과목에 출제할 시험 문항이 없습니다.')
     const course = COURSES.find((c) => c.id === courseId)!

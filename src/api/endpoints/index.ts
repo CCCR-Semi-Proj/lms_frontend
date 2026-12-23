@@ -82,11 +82,15 @@ export const adminApi = {
   createUnit: (body: T.CreateUnitRequest) => api.post<T.AdminUnit>('/admin/units', body),
   updateUnit: (id: string, body: Partial<Pick<T.AdminUnit, 'title' | 'summary'>>) =>
     api.patch<T.AdminUnit>(`/admin/units/${id}`, body),
+  deactivateUnit: (id: string) => api.delete<void>(`/admin/units/${encodeURIComponent(id)}`),
   unitSections: (unitId: string) => api.get<T.AdminSection[]>(`/admin/units/${unitId}/sections`),
   importSections: (unitId: string, body: T.ImportSectionsRequest) =>
     api.post<T.ImportSectionsResult>(`/admin/units/${unitId}/sections:import`, body),
   importQuestions: (unitId: string, questions: unknown[]) =>
     api.post<T.ImportSectionsResult>(`/admin/units/${unitId}/questions:import`, questions),
+  unitQuestions: (unitId: string) => api.get<T.AdminQuestion[]>(`/admin/units/${encodeURIComponent(unitId)}/questions`),
+  deactivateQuestion: (unitId: string, questionId: string) =>
+    api.delete<void>(`/admin/units/${encodeURIComponent(unitId)}/questions/${encodeURIComponent(questionId)}`),
   contents: () => api.get<T.ContentDocument[]>('/admin/contents'),
   upload: (req: T.UploadContentRequest) => {
     const form = new FormData()
