@@ -141,6 +141,20 @@ function AssistantBubble({ res, question, report, onReport }: { res: TutorRespon
   return (
     <div className="mr-4 rounded-xl rounded-tl-sm bg-slate-100 p-3 text-sm">
       <AnswerWithCitations answer={res.answer} citations={res.citations} />
+      {!!res.references?.length && (
+        <div className="mt-3 space-y-1 text-xs text-slate-600">
+          <div className="font-semibold text-slate-500">참고한 AWS 문서</div>
+          {res.references.map((reference) => (
+            <div key={reference.docId}>
+              {reference.sourceUrl?.startsWith('https://docs.aws.amazon.com/') ? (
+                <a href={reference.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline underline-offset-2">
+                  {reference.title}
+                </a>
+              ) : reference.title}
+            </div>
+          ))}
+        </div>
+      )}
       {res.safeMessage !== question && <p className="mt-2 text-[11px] text-amber-700">개인정보 마스킹 적용: "{res.safeMessage}"</p>}
       {res.status === 'not_found' && <Badge tone="amber" className="mt-2">근거 없음</Badge>}
     </div>
