@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bot, FileText, Flag, Send, ShieldAlert } from 'lucide-react'
+import { Bot, Flag, Send, ShieldAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { blockReportApi, tutorApi } from '@/api/endpoints'
 import type { BlockReport, TutorMessage, TutorMode, TutorResponse } from '@/api/types'
 import { Badge, Button, cn, ErrorBox, Ids, Modal, Textarea } from '@/components/ui'
 import { ReportStatusBadge } from '@/components/status'
+import { AnswerWithCitations } from './CitationList'
 
 interface Props {
   courseId: string
@@ -143,31 +144,9 @@ function AssistantBubble({ res, question, report, onReport }: { res: TutorRespon
   }
   return (
     <div className="mr-4 rounded-xl rounded-tl-sm bg-slate-100 p-3 text-sm">
-      <p className="whitespace-pre-wrap text-slate-800">{res.answer}</p>
+      <AnswerWithCitations answer={res.answer} citations={res.citations} />
       {res.safeMessage !== question && <p className="mt-2 text-[11px] text-amber-700">개인정보 마스킹 적용: "{res.safeMessage}"</p>}
-      {res.citations.length > 0 && (
-        <div className="mt-2 space-y-1.5">
-          <div className="text-[11px] font-semibold text-slate-500">근거 문서</div>
-          {res.citations.map((c, i) => (
-            <div key={i} className="rounded-lg border border-slate-200 bg-white p-2">
-              <div className="flex items-center gap-1 text-[11px] font-medium text-brand-700">
-                <FileText className="size-3" /> {c.unitTitle} › {c.title}
-                <span className="ml-auto font-mono text-slate-400">{c.docId} v{c.docVersion} · {c.score.toFixed(2)}</span>
-              </div>
-              <div className="mt-0.5 text-xs text-slate-600">{c.excerpt}</div>
-            </div>
-          ))}
-        </div>
-      )}
       {res.status === 'not_found' && <Badge tone="amber" className="mt-2">근거 없음</Badge>}
-      <div className="mt-2">
-        <Ids ids={{ request_id: res.request_id, trace_id: res.trace_id.slice(0, 12) }} />
-        {res.usage && (
-          <div className="font-mono text-[10px] text-slate-400">
-            {res.usage.model} · {res.usage.latencyMs}ms · in {res.usage.inputTokens} / out {res.usage.outputTokens} tok
-          </div>
-        )}
-      </div>
     </div>
   )
 }
