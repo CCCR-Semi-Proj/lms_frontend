@@ -417,7 +417,12 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
                 <Td>
                   <div className="font-medium">{d.title}</div>
                   <div className="font-mono text-[11px] text-slate-400" title={d.s3Key}>{d.s3Key.split('/').slice(-2).join('/')}</div>
-                  {d.error && <div className="mt-1 text-xs text-rose-600">{d.error}</div>}
+                  {d.error && (
+                    <details className="mt-1 text-xs text-rose-600">
+                      <summary className="cursor-pointer select-none font-medium">처리 실패 · 오류 보기</summary>
+                      <p className="mt-1 whitespace-pre-wrap break-all text-rose-700">{d.error}</p>
+                    </details>
+                  )}
                 </Td>
                 <Td className="whitespace-nowrap">v{d.version}</Td>
                 <Td><Badge className="whitespace-nowrap" tone={(STATUS[d.status] ?? ['gray', 'gray'])[1]}>{(STATUS[d.status] ?? [d.status])[0]}</Badge></Td>

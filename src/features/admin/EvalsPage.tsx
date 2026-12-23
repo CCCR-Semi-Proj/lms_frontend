@@ -86,9 +86,12 @@ export function EvalsPage() {
                   <button onClick={() => setSel(t.request_id)} className={cn('w-full px-4 py-2 text-left hover:bg-slate-50', selected === t.request_id && 'bg-brand-50')}>
                     <div className="flex items-center justify-between text-sm">
                       <span className="font-medium">{dateTime(t.updatedAt)}</span>
-                      <Badge>기록 {t.eventCount}건</Badge>
+                      <span className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-400" title="첫 기록부터 마지막 기록까지">{fmtSpan(t.startedAt, t.updatedAt)}</span>
+                        <Badge>기록 {t.eventCount}건</Badge>
+                      </span>
                     </div>
-                    <div className="font-mono text-[10px] text-slate-400">{t.request_id}</div>
+                    <div className="truncate font-mono text-[10px] text-slate-400" title={t.request_id}>{t.request_id}</div>
                   </button>
                 </li>
               ))}
@@ -132,4 +135,10 @@ const KIND_LABEL: Record<TraceEvent['kind'], string> = {
   model_call: '모델 호출',
   harness_check: '하네스 검사',
   audit: '감사 기록',
+}
+
+/** 요청 하나의 첫 기록부터 마지막 기록까지 걸린 시간 */
+function fmtSpan(from: string, to: string) {
+  const ms = Math.max(0, new Date(to).getTime() - new Date(from).getTime())
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}초`
 }

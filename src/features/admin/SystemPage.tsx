@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, ExternalLink, TriangleAlert } from 'lucide-react'
 import { adminApi } from '@/api/endpoints'
 import type { SecurityIncident, SystemStatus } from '@/api/types'
-import { Badge, Card, cn, ErrorBox, PageHeader, ProgressBar, Spinner, Stat } from '@/components/ui'
+import { Badge, Card, cn, ErrorBox, Modal, PageHeader, ProgressBar, Spinner, Stat } from '@/components/ui'
+import { useState } from 'react'
 import { dateTime, usd } from '@/lib/format'
 
 const SEVERITY = { high: ['높음', 'red'], medium: ['중간', 'amber'], low: ['낮음', 'gray'] } as const
@@ -88,10 +89,7 @@ export function SystemPage() {
           </div>
         </Card>
         <Card title={<span className="flex items-center gap-2">보안 위반·시스템 이상 {openIncidents > 0 && <Badge tone="amber">미해결 {openIncidents}</Badge>}</span>}>
-          <div className="space-y-2">
-            {incidents.map((i) => <Incident key={i.id} i={i} />)}
-            {!incidents.length && <p className="text-xs text-slate-400">기록된 이상이 없습니다.</p>}
-          </div>
+          <IncidentList incidents={incidents} />
         </Card>
       </div>
 
@@ -143,16 +141,56 @@ function ServiceCard({ svc }: { svc: Service }) {
   )
 }
 
-function Incident({ i }: { i: SecurityIncident }) {
+/** 미해결 건은 한 줄 요약으로 상시 보여 주고, 해결된 건은 접는다. 누르면 상세를 모달로 본다 */
+function IncidentList({ incidents }: { incidents: SecurityIncident[] }) {
+  const [open, setOpen] = useState<SecurityIncident | null>(null)
+  const [showResolved, setShowResolved] = useState(false)
+  const active = incidents.filter((i) => i.status !== 'resolved')
+  const resolved = incidents.filter((i) => i.status === 'resolved')
+  if (!incidents.length) return <p className="text-xs text-slate-400">기록된 이상이 없습니다.</p>
   return (
-    <div className={cn('rounded-lg border p-2 text-xs', i.status === 'resolved' ? 'border-slate-200 opacity-70' : 'border-amber-200 bg-amber-50/40')}>
-      <div className="flex items-center gap-1.5">
-        <Badge tone={SEVERITY[i.severity][1]}>심각도 {SEVERITY[i.severity][0]}</Badge>
-        <span className="font-medium">{INCIDENT_TYPE[i.type]}</span>
-        <Badge tone={INCIDENT_STATUS[i.status][1]} className="ml-auto">{INCIDENT_STATUS[i.status][0]}</Badge>
-      </div>
-      <div className="mt-1 text-slate-600">{i.summary}</div>
-      <div className="mt-0.5 text-[11px] text-slate-400">{dateTime(i.createdAt)} · <span className="font-mono" title={i.request_id}>{i.request_id.slice(0, 12)}</span></div>
+    <div className="space-y-1.5">
+      {active.map((i) => <IncidentRow key={i.id} i={i} onOpen={() => setOpen(i)} />)}
+      {!active.length && <p className="flex items-center gap-1 text-xs text-emerald-700"><CheckCircle2 className="size-3.5" /> 미해결 이상이 없습니다.</p>}
+      {resolved.length > 0 && (
+        <button onClick={() => setShowResolved((v) => !v)} className="text-xs text-slate-500 hover:text-slate-700">
+          {showResolved ? '해결된 이상 접기' : `해결된 이상 ${resolved.length}건 보기`}
+        </button>
+      )}
+      {showResolved && resolved.map((i) => <IncidentRow key={i.id} i={i} onOpen={() => setOpen(i)} />)}
+      <Modal open={!!open} onClose={() => setOpen(null)} title={open ? INCIDENT_TYPE[open.type] : ''}>
+        {open && (
+          <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone={SEVERITY[open.severity][1]}>심각도 {SEVERITY[open.severity][0]}</Badge>
+              <Badge tone={INCIDENT_STATUS[open.status][1]}>{INCIDENT_STATUS[open.status][0]}</Badge>
+              <span className="text-xs text-slate-400">{dateTime(open.createdAt)}</span>
+            </div>
+            <p className="text-slate-700">{open.summary}</p>
+            <dl className="grid grid-cols-[100px_minmax(0,1fr)] gap-y-1 rounded-lg bg-slate-50 p-3 text-xs">
+              <dt className="text-slate-500">request_id</dt><dd className="break-all font-mono">{open.request_id}</dd>
+              {open.eventId && (<><dt className="text-slate-500">event_id</dt><dd className="break-all font-mono">{open.eventId}</dd></>)}
+              {open.userId && (<><dt className="text-slate-500">user_id</dt><dd className="break-all font-mono">{open.userId}</dd></>)}
+              <dt className="text-slate-500">incident</dt><dd className="break-all font-mono">{open.id}</dd>
+            </dl>
+            <p className="text-[11px] text-slate-400">request_id로 모델 비교·트레이스 화면과 감사 로그에서 같은 요청을 찾을 수 있습니다.</p>
+          </div>
+        )}
+      </Modal>
     </div>
+  )
+}
+
+function IncidentRow({ i, onOpen }: { i: SecurityIncident; onOpen: () => void }) {
+  return (
+    <button onClick={onOpen} className={cn('block w-full rounded-lg border px-2.5 py-2 text-left text-xs hover:border-brand-500', i.status === 'resolved' ? 'border-slate-200 opacity-70' : 'border-amber-200 bg-amber-50/40')}>
+      <div className="flex items-center gap-2">
+        <Badge tone={SEVERITY[i.severity][1]} className="shrink-0">{SEVERITY[i.severity][0]}</Badge>
+        <span className="shrink-0 font-medium">{INCIDENT_TYPE[i.type]}</span>
+        <span className="flex-1 text-right text-[11px] text-slate-400">{dateTime(i.createdAt)}</span>
+        <Badge tone={INCIDENT_STATUS[i.status][1]} className="shrink-0">{INCIDENT_STATUS[i.status][0]}</Badge>
+      </div>
+      <div className="mt-1 truncate text-slate-500">{i.summary}</div>
+    </button>
   )
 }

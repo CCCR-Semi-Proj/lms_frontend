@@ -311,17 +311,23 @@ function AttemptResult({ attempt, appeal }: { attempt: QuizAttempt; appeal?: App
       </div>
       <div className="space-y-2">
         {attempt.gradedItems?.map((it) => (
-          <div key={it.rubricId} className="rounded-lg border border-slate-200 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{it.criterion}</span>
-              <Badge tone={it.earned === it.points ? 'green' : it.earned === 0 ? 'red' : 'amber'}>
+          // 감점된 기준만 근거를 펼쳐 두고, 만점 기준은 눌러서 본다
+          <details key={it.rubricId} open={it.earned < it.points} className="group rounded-lg border border-slate-200 p-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                <ChevronRight className="size-4 shrink-0 text-slate-400 transition group-open:rotate-90" />
+                <span className="min-w-0">{it.criterion}</span>
+              </span>
+              <Badge tone={it.earned === it.points ? 'green' : it.earned === 0 ? 'red' : 'amber'} className="shrink-0">
                 {it.earned} / {it.points}점
               </Badge>
+            </summary>
+            <div className="ml-5.5 mt-1">
+              <div className="text-xs text-slate-600">{it.rationale}</div>
+              {it.evidence?.answerSentence && <div className="mt-1 text-xs text-slate-500">답안 근거: "{it.evidence.answerSentence}"</div>}
+              {sources.size > 1 && it.evidence?.source && <div className="mt-0.5 text-[11px] text-slate-400">출처: {it.evidence.source}</div>}
             </div>
-            <div className="mt-1 text-xs text-slate-600">{it.rationale}</div>
-            {it.evidence?.answerSentence && <div className="mt-1 text-xs text-slate-500">답안 근거: "{it.evidence.answerSentence}"</div>}
-            {sources.size > 1 && it.evidence?.source && <div className="mt-0.5 text-[11px] text-slate-400">출처: {it.evidence.source}</div>}
-          </div>
+          </details>
         ))}
       </div>
       {sources.size === 1 && <div className="mt-2 text-[11px] text-slate-400">출처: {[...sources][0]}</div>}

@@ -6,6 +6,7 @@ import { BOARD_LABEL, BOARD_STYLE } from '@/components/status'
 import { Badge, Card, cn, Empty, ErrorBox, PageHeader, Spinner, Table, Td } from '@/components/ui'
 import { dateTime, pct, secondsAgo } from '@/lib/format'
 import { EdgeModelCard } from './EdgeModelCard'
+import { VisionSessionEvents } from './VisionSessionEvents'
 import { VISION_MODEL_REPORT as R } from './visionModelReport'
 
 /** 상태 표시. 회색 3종은 점 대신 서로 다른 아이콘으로 구분하고, 글자는 항상 함께 쓴다 */
@@ -98,24 +99,9 @@ export function VisionPage() {
         ))}
       </div>
 
-      <Card title="상태 변경 이벤트" className="mt-4" bodyClassName="p-0">
-        {b.events.length ? (
-          <Table head={['시각', '응시자', '변경', '세션']}>
-            {b.events.map((e) => (
-              <tr key={e.id}>
-                <Td className="whitespace-nowrap text-xs text-slate-500">{dateTime(e.createdAt)}</Td>
-                <Td>{e.learnerName}</Td>
-                <Td className="text-xs">
-                  {e.from ? BOARD_LABEL[e.from] : '시작'} → <span className={cn('font-semibold', BOARD_STYLE[e.to].text)}>{BOARD_LABEL[e.to]}</span>
-                </Td>
-                <Td className="font-mono text-[10px] text-slate-400">{e.exam_session_id}</Td>
-              </tr>
-            ))}
-          </Table>
-        ) : (
-          <div className="p-4"><Empty>실제 응시자의 상태 변경이 여기에 기록됩니다.</Empty></div>
-        )}
-      </Card>
+      <div className="mt-4">
+        <VisionSessionEvents board={b} />
+      </div>
 
       <div className="mt-4">
         <EdgeModelCard activeClients={activeClients} />
