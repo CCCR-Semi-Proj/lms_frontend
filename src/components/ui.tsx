@@ -201,7 +201,7 @@ export function Modal({ open, onClose, title, children, width = 'max-w-lg' }: { 
 }
 
 /** 마크다운 렌더 (GFM: 표·취소선·체크리스트). 원본 HTML은 렌더하지 않는다 */
-const proseComponents: Components = {
+export const proseComponents: Components = {
   h1: ({ children }) => <h3 className="pt-3 text-lg font-semibold text-slate-900">{children}</h3>,
   h2: ({ children }) => <h4 className="pt-2 text-base font-semibold text-slate-900">{children}</h4>,
   h3: ({ children }) => <h5 className="pt-1 text-[15px] font-semibold text-slate-900">{children}</h5>,
