@@ -2,10 +2,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { adminApi } from '@/api/endpoints'
 import type { CreateUserRequest, Role } from '@/api/types'
-import { Badge, Button, Card, ErrorBox, Input, Modal, PageHeader, Select, Spinner, Table, Td } from '@/components/ui'
-import { dateTime } from '@/lib/format'
+import { Badge, Button, Card, cn, ErrorBox, Input, Modal, PageHeader, Select, Spinner, Table, Td } from '@/components/ui'
+import { dateTime, secondsAgo } from '@/lib/format'
 
 const ROLE: Record<Role, string> = { learner: '수강생', instructor: '강사', admin: '관리자' }
+const ROLE_TONE: Record<Role, 'amber' | 'blue' | 'gray'> = { learner: 'amber', instructor: 'blue', admin: 'gray' }
+
+/** 프로젝트 RBAC 표 요약(수강생·강사·관리자). null은 권한 없음. 실제 허용 범위는 서버가 검사하며 아래 '상세'가 서버 기준이다 */
+const MATRIX: { feature: string; cells: [string | null, string | null, string | null] }[] = [
+  { feature: '학습·튜터·모의시험', cells: ['본인 이용', null, null] },
+  { feature: '학습 진도와 평가 결과', cells: ['본인 조회', null, null] },
+  { feature: '모의시험 자리 확인 상태', cells: ['본인 상태 표시', null, '응시 중 과목별 상태 조회'] },
+  { feature: '강의 자료와 단원', cells: ['수강 자료 열람', null, '등록·수정·재처리'] },
+  { feature: '서술형 채점 이의신청', cells: ['본인 재검토 요청·결과 조회', '담당 과목 배정 건 검토·결정', null] },
+  { feature: '학습 질문 차단 신고', cells: ['본인 신고·결과 확인', '담당 과목 차단 유지·오탐 확정', '규칙별 통계·정책 개선'] },
+  { feature: '보안 위반·시스템 이상', cells: [null, null, '조사·조치'] },
+  { feature: '계정·모델·비용·감사 로그', cells: [null, null, '관리'] },
+  { feature: '모니터링·모델 비교·트레이스', cells: [null, null, '조회·설정'] },
+]
+const ROLES: Role[] = ['learner', 'instructor', 'admin']
 
 export function UsersPage() {
   const qc = useQueryClient()
@@ -19,6 +34,7 @@ export function UsersPage() {
   const [role, setRole] = useState<CreateUserRequest['role']>('learner')
   const [courseIds, setCourseIds] = useState<string[]>([])
   const [createdName, setCreatedName] = useState('')
+  const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all')
   const create = useMutation({
     mutationFn: adminApi.createUser,
     onSuccess: (created) => {
@@ -88,33 +104,72 @@ export function UsersPage() {
       </Modal>
       {createdName && <p role="status" className="mb-3 text-sm text-emerald-700">{createdName} 계정을 생성했습니다.</p>}
       <ErrorBox error={users.error} className="mb-4" />
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {(['all', ...ROLES] as const).map((r) => {
+          const n = r === 'all' ? (users.data?.length ?? 0) : (users.data?.filter((u) => u.role === r).length ?? 0)
+          return (
+            <button key={r} onClick={() => setRoleFilter(r)} className={cn('rounded-full border px-3 py-1 text-xs', roleFilter === r ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-brand-500')}>
+              {r === 'all' ? '전체' : ROLE[r]} <span className={cn('ml-0.5', roleFilter === r ? 'text-brand-100' : 'text-slate-400')}>{n}</span>
+            </button>
+          )
+        })}
+      </div>
       <Card title="계정" bodyClassName="p-0" actions={<Button onClick={() => { setCreatedName(''); setOpen(true) }}>계정 생성</Button>}>
-        <Table head={['이름', '이메일', '역할', '과목', '상태', '마지막 로그인']}>
-          {users.data?.map((u) => (
+        <Table head={['이름', '이메일', '역할', '담당·수강 과목', '상태', '마지막 로그인']}>
+          {users.data?.filter((u) => roleFilter === 'all' || u.role === roleFilter).map((u) => (
             <tr key={u.id}>
-              <Td className="font-medium">{u.name}</Td>
+              <Td className="whitespace-nowrap font-medium">{u.name}</Td>
               <Td className="text-slate-500">{u.email}</Td>
-              <Td>{ROLE[u.role]}</Td>
-              <Td>{u.courseIds.map((c) => <Badge key={c} className="mr-1">{c}</Badge>)}</Td>
-              <Td>{u.active ? <Badge tone="green">활성</Badge> : <Badge>비활성</Badge>}</Td>
-              <Td className="text-xs text-slate-500">{dateTime(u.lastLoginAt)}</Td>
+              <Td><Badge tone={ROLE_TONE[u.role]}>{ROLE[u.role]}</Badge></Td>
+              <Td>{u.courseIds.length ? u.courseIds.map((c) => <Badge key={c} className="mr-1">{c}</Badge>) : <span className="text-xs text-slate-300">-</span>}</Td>
+              <Td>
+                <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-xs', u.active ? 'text-emerald-700' : 'text-slate-400')}>
+                  <span className={cn('size-2 rounded-full', u.active ? 'bg-emerald-500' : 'bg-slate-300')} /> {u.active ? '활성' : '비활성'}
+                </span>
+              </Td>
+              <Td className="whitespace-nowrap text-xs">
+                {u.lastLoginAt ? (
+                  <>
+                    <div className="text-slate-600">{secondsAgo(u.lastLoginAt)}</div>
+                    <div className="text-slate-400">{dateTime(u.lastLoginAt)}</div>
+                  </>
+                ) : (
+                  <span className="text-slate-300">로그인 기록 없음</span>
+                )}
+              </Td>
             </tr>
           ))}
         </Table>
       </Card>
-      <Card title="역할별 API·MCP 도구 권한" className="mt-4">
-        <div className="grid gap-3 md:grid-cols-3">
-          {perms.data?.map((p) => (
-            <div key={p.role} className="rounded-lg border border-slate-200 p-3">
-              <div className="font-semibold">{ROLE[p.role]}</div>
-              <div className="mt-2 text-xs font-semibold text-slate-500">API</div>
-              <ul className="font-mono text-[11px] text-slate-600">{p.apis.map((a) => <li key={a}>{a}</li>)}</ul>
-              <div className="mt-2 text-xs font-semibold text-slate-500">MCP 도구</div>
-              <ul className="font-mono text-[11px] text-slate-600">{p.mcpTools.map((a) => <li key={a}>{a}</li>)}</ul>
-            </div>
+
+      <Card title="역할별 권한 요약" className="mt-4" bodyClassName="p-0">
+        <Table head={['기능', ...ROLES.map((r) => ROLE[r])]}>
+          {MATRIX.map((row) => (
+            <tr key={row.feature}>
+              <Td className="whitespace-nowrap font-medium">{row.feature}</Td>
+              {row.cells.map((c, i) => (
+                <Td key={i} className={cn('text-xs', c ? 'text-slate-700' : 'text-slate-300')}>
+                  {c ? <span className="flex items-start gap-1"><span className="mt-px text-emerald-600">✓</span>{c}</span> : '—'}
+                </Td>
+              ))}
+            </tr>
           ))}
-        </div>
-        <p className="mt-3 text-xs text-slate-500">관리자도 강사 승인 권한을 자동으로 갖지 않습니다. 강사는 규칙·모델 설정을 바꿀 수 없습니다. "권한 검증 콘솔"에서 거부 동작을 확인할 수 있습니다.</p>
+        </Table>
+        <p className="px-4 py-3 text-xs text-slate-500">관리자도 강사 승인 권한을 자동으로 갖지 않습니다. 강사는 규칙·모델 설정을 바꿀 수 없습니다. 역할과 담당 과목은 서버에서 검사하며, 거부 동작은 "권한 검증 콘솔"에서 확인할 수 있습니다.</p>
+        <details className="border-t border-slate-100 px-4 py-3 text-sm">
+          <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-700">서버가 허용하는 API·MCP 도구 상세</summary>
+          <div className="mt-3 grid gap-3 md:grid-cols-3">
+            {perms.data?.map((p) => (
+              <div key={p.role} className="rounded-lg border border-slate-200 p-3">
+                <div className="font-semibold">{ROLE[p.role]}</div>
+                <div className="mt-2 text-xs font-semibold text-slate-500">API</div>
+                <ul className="font-mono text-[11px] text-slate-600">{p.apis.map((a) => <li key={a}>{a}</li>)}</ul>
+                <div className="mt-2 text-xs font-semibold text-slate-500">MCP 도구</div>
+                <ul className="font-mono text-[11px] text-slate-600">{p.mcpTools.map((a) => <li key={a}>{a}</li>)}</ul>
+              </div>
+            ))}
+          </div>
+        </details>
       </Card>
     </>
   )
