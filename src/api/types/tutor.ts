@@ -27,6 +27,7 @@ export interface Citation {
   title: string
   excerpt: string
   score: number
+  sourceUrl?: string
 }
 
 export interface BlockInfo {
@@ -58,6 +59,7 @@ export interface TutorResponse extends TraceIds {
   safeMessage: string
   answer: string
   citations: Citation[]
+  references?: Citation[]
   block?: BlockInfo
   usage?: TutorUsage
   createdAt: ISODateString

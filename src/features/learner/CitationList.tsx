@@ -11,6 +11,7 @@ export interface CitationGroup {
   unitTitle: string
   title: string
   excerpts: string[]
+  sourceUrl?: string
 }
 
 export function groupCitations(citations: Citation[]): CitationGroup[] {
@@ -19,7 +20,7 @@ export function groupCitations(citations: Citation[]): CitationGroup[] {
     const key = `${c.unitId}\u0000${c.title}`
     let g = map.get(key)
     if (!g) {
-      g = { n: map.size + 1, unitTitle: c.unitTitle, title: c.title, excerpts: [] }
+      g = { n: map.size + 1, unitTitle: c.unitTitle, title: c.title, excerpts: [], sourceUrl: c.sourceUrl }
       map.set(key, g)
     }
     const ex = c.excerpt.trim()
@@ -108,6 +109,9 @@ export function AnswerWithCitations({ answer, citations }: { answer: string; cit
                   {g.unitTitle} › {g.title}
                 </span>
               </div>
+              {g.sourceUrl?.startsWith('https://docs.aws.amazon.com/') && (
+                <a href={g.sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-1 block text-xs text-brand-700 underline underline-offset-2">AWS 공식 문서 보기</a>
+              )}
               <div className="mt-2 space-y-2">
                 {g.excerpts.map((e, i) => (
                   <p key={i} className="whitespace-pre-wrap border-l-2 border-slate-200 pl-3 text-xs leading-relaxed text-slate-600">
