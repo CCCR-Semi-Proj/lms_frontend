@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot } from 'lucide-react'
+import { Bot, CheckCircle2, Clock, GraduationCap, ShieldAlert } from 'lucide-react'
+import { Link } from 'react-router'
 import { useRef, useState } from 'react'
 import { newIdempotencyKey } from '@/api/client'
 import { hitlApi } from '@/api/endpoints'
 import type { Appeal, BlockReport } from '@/api/types'
 import { AiLabelBadge, AppealStatusBadge, ReportStatusBadge } from '@/components/status'
-import { Badge, Button, Card, cn, Empty, ErrorBox, Input, ReceiptNo, Label, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
+import { Badge, Button, Card, cn, ErrorBox, Input, ReceiptNo, Label, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
 import { dateTime } from '@/lib/format'
+import { waitingOf } from './hitlPending'
 
 export function InboxPage() {
   const [tab, setTab] = useState<'appeal' | 'guardrail'>('appeal')
@@ -15,38 +17,50 @@ export function InboxPage() {
   const [selA, setSelA] = useState<string>()
   const [selR, setSelR] = useState<string>()
 
-  const appeal = appeals.data?.find((a) => a.id === selA) ?? appeals.data?.[0]
-  const report = reports.data?.find((r) => r.id === selR) ?? reports.data?.[0]
+  // 오래 기다린 요청부터 처리하도록 접수 순(오래된 것 먼저)으로 정렬한다
+  const appealList = [...(appeals.data ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const reportList = [...(reports.data ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const appeal = appealList.find((a) => a.id === selA) ?? appealList[0]
+  const report = reportList.find((r) => r.id === selR) ?? reportList[0]
+  const count = (n: number) => <Badge tone={n ? 'amber' : 'gray'}>{n}</Badge>
 
   return (
     <>
-      <PageHeader title="HITL 승인함" desc="담당 과목에서 배정된 요청만 표시됩니다. 결정하면 신청자에게 결과와 사유가 표시됩니다." />
+      <PageHeader title="HITL 승인함" desc="이의신청과 차단 신고를 검토하고 결정합니다." info="담당 과목에서 배정된 요청만 표시됩니다. 결정하면 신청자에게 결과와 사유가 표시되며, 같은 요청은 다시 처리할 수 없습니다." />
       <Tabs
         value={tab}
         onChange={setTab}
         items={[
-          { value: 'appeal', label: <>평가 <Badge tone="amber">{appeals.data?.length ?? 0}</Badge></> },
-          { value: 'guardrail', label: <>가드레일 <Badge tone="amber">{reports.data?.length ?? 0}</Badge></> },
+          { value: 'appeal', label: <span className="flex items-center gap-1.5"><GraduationCap className="size-4" /> 평가 {count(appealList.length)}</span> },
+          { value: 'guardrail', label: <span className="flex items-center gap-1.5"><ShieldAlert className="size-4" /> 가드레일 {count(reportList.length)}</span> },
         ]}
       />
       <div className="mt-4 grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
         {tab === 'appeal' ? (
           <>
-            <QueueList loading={appeals.isLoading} empty="대기 중인 이의신청이 없습니다.">
-              {appeals.data?.map((a) => (
-                <QueueItem key={a.id} active={appeal?.id === a.id} onClick={() => setSelA(a.id)} title={a.question.unitTitle} sub={`${a.userName} · ${a.originalScore}/${a.question.maxScore}점 → AI 제안 ${a.aiReview?.suggestedScore}점`} at={a.createdAt} />
-              ))}
-            </QueueList>
-            {appeal ? <AppealReview key={appeal.id} appeal={appeal} onDone={() => setSelA(undefined)} /> : null}
+            {appeals.isLoading ? <Spinner /> : appeal ? (
+              <>
+                <QueueList>
+                  {appealList.map((a) => (
+                    <QueueItem key={a.id} active={appeal.id === a.id} onClick={() => setSelA(a.id)} title={a.question.unitTitle} sub={`${a.userName} · ${a.originalScore}/${a.question.maxScore}점 → AI 제안 ${a.aiReview?.suggestedScore ?? '-'}점`} at={a.createdAt} />
+                  ))}
+                </QueueList>
+                <AppealReview key={appeal.id} appeal={appeal} onDone={() => setSelA(undefined)} />
+              </>
+            ) : <AllDone message="대기 중인 이의신청이 없어요." />}
           </>
         ) : (
           <>
-            <QueueList loading={reports.isLoading} empty="대기 중인 차단 신고가 없습니다.">
-              {reports.data?.map((r) => (
-                <QueueItem key={r.id} active={report?.id === r.id} onClick={() => setSelR(r.id)} title={`"${r.question}"`} sub={`${r.userName} · ${r.rule.id} · ${r.context.mode === 'exam' ? '시험 중' : '학습 중'}`} at={r.createdAt} />
-              ))}
-            </QueueList>
-            {report ? <ReportReview key={report.id} report={report} onDone={() => setSelR(undefined)} /> : null}
+            {reports.isLoading ? <Spinner /> : report ? (
+              <>
+                <QueueList>
+                  {reportList.map((r) => (
+                    <QueueItem key={r.id} active={report.id === r.id} onClick={() => setSelR(r.id)} title={`"${r.question}"`} sub={`${r.userName} · ${r.rule.name} · ${r.context.mode === 'exam' ? '시험 중' : '학습 중'}`} at={r.createdAt} />
+                  ))}
+                </QueueList>
+                <ReportReview key={report.id} report={report} onDone={() => setSelR(undefined)} />
+              </>
+            ) : <AllDone message="대기 중인 차단 신고가 없어요." />}
           </>
         )}
       </div>
@@ -54,22 +68,31 @@ export function InboxPage() {
   )
 }
 
-function QueueList({ loading, empty, children }: { loading: boolean; empty: string; children: React.ReactNode }) {
-  const arr = Array.isArray(children) ? children : [children]
-  return (
-    <div className="space-y-2">
-      {loading ? <Spinner /> : arr.filter(Boolean).length ? children : <Empty>{empty}</Empty>}
-    </div>
-  )
+function QueueList({ children }: { children: React.ReactNode }) {
+  return <div className="space-y-2 lg:sticky lg:top-0 lg:max-h-[calc(100vh-10rem)] lg:overflow-y-auto">{children}</div>
 }
 
 function QueueItem({ active, onClick, title, sub, at }: { active: boolean; onClick: () => void; title: string; sub: string; at: string }) {
+  const w = waitingOf(at)
   return (
     <button onClick={onClick} className={cn('w-full rounded-xl border bg-white p-3 text-left shadow-sm', active ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200 hover:border-slate-300')}>
       <div className="truncate text-sm font-medium">{title}</div>
-      <div className="mt-0.5 text-xs text-slate-500">{sub}</div>
-      <div className="mt-1 text-[11px] text-slate-400">{dateTime(at)}</div>
+      <div className="mt-0.5 truncate text-xs text-slate-500">{sub}</div>
+      <div className={cn('mt-1 flex items-center gap-1 text-[11px]', w.overdue ? 'font-semibold text-rose-600' : 'text-slate-400')} title={dateTime(at)}>
+        <Clock className="size-3" /> {w.label}
+      </div>
     </button>
+  )
+}
+
+/** 대기 건이 없을 때: 목록·상세 두 칸을 모두 쓰는 안내 */
+function AllDone({ message }: { message: string }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500 lg:col-span-2">
+      <CheckCircle2 className="size-8 text-emerald-500" />
+      <p className="font-medium text-slate-700">{message}</p>
+      <Link to="/ops/history" className="text-xs font-medium text-brand-700">처리 이력 보기 →</Link>
+    </div>
   )
 }
 

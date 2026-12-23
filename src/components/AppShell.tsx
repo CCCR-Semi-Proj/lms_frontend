@@ -9,6 +9,7 @@ import { useAuth } from '@/stores/auth'
 import { useCourse } from '@/stores/course'
 import { IS_MOCK } from '@/lib/env'
 import { useUnseenResultCount } from '@/features/learner/requestSeen'
+import { usePendingHitlCount } from '@/features/instructor/hitlPending'
 import { cn, Select } from './ui'
 
 
@@ -22,6 +23,9 @@ export function AppShell() {
   const currentExam = useQuery({ queryKey: ['exam-current'], queryFn: examApi.current, enabled: user.role === 'learner', refetchOnMount: 'always', refetchOnWindowFocus: true })
   const examLocked = user.role === 'learner' && !!currentExam.data
   const unseen = useUnseenResultCount(user.id, user.role === 'learner' && !examLocked)
+  const pendingHitl = usePendingHitlCount(user.role === 'instructor')
+  // 메뉴 옆 숫자 배지: 학습자는 새 결과, 강사는 대기 중인 승인 요청
+  const navBadge: Record<string, number> = { '/my-requests': unseen, '/ops/inbox': pendingHitl }
 
   const resetMock = async () => {
     if (!confirm('목 데이터를 초기 상태로 되돌릴까요? (모든 탭에 적용)')) return
@@ -65,8 +69,8 @@ export function AppShell() {
             >
               <it.icon className="size-4" />
               <span className="flex-1">{it.label}</span>
-              {it.to === '/my-requests' && unseen > 0 && (
-                <span aria-label={`새 결과 ${unseen}건`} className="grid min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-semibold text-white">{unseen}</span>
+              {(navBadge[it.to] ?? 0) > 0 && (
+                <span aria-label={`${it.to === '/ops/inbox' ? '대기' : '새 결과'} ${navBadge[it.to]}건`} className="grid min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-semibold text-white">{navBadge[it.to]}</span>
               )}
             </NavLink>
           ))}
