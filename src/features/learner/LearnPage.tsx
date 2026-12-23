@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookMarked, CheckCircle2, ChevronLeft, Circle, FlaskConical, PenLine } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { ApiError } from '@/api/client'
 import { learningApi } from '@/api/endpoints'
 import type { SectionKind } from '@/api/types'
 import { Badge, Button, Card, cn, ErrorBox, PageHeader, ProgressBar, Prose, Spinner } from '@/components/ui'
@@ -16,7 +17,7 @@ const KIND: Record<SectionKind, { label: string; tone: 'blue' | 'green' | 'gray'
 
 export function LearnPage() {
   const { unitId } = useParams()
-  return unitId ? <UnitView unitId={unitId} /> : <UnitList />
+  return unitId ? <UnitView key={unitId} unitId={unitId} /> : <UnitList />
 }
 
 function UnitList() {
@@ -36,7 +37,7 @@ function UnitList() {
       />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.map((u) => {
-          const rate = u.completedSectionIds.length / u.sectionCount
+          const rate = u.sectionCount ? u.completedSectionIds.length / u.sectionCount : 0
           return (
             <Link key={u.id} to={`/learn/${u.id}`} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-500">
               <div className="flex items-center justify-between">
@@ -76,9 +77,10 @@ function UnitView({ unitId }: { unitId: string }) {
   })
 
   if (unit.isLoading) return <Spinner />
-  if (unit.error) return <ErrorBox error={unit.error} />
+  if (unit.error) return <div className="space-y-4"><Link to="/learn" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700"><ChevronLeft className="size-3.5" /> 단원 목록</Link>{unit.error instanceof ApiError && unit.error.status === 404 ? <Card>단원을 찾을 수 없거나 더 이상 학습할 수 없습니다.</Card> : <ErrorBox error={unit.error} />}</div>
   const u = unit.data!
   const sec = u.sections[active]
+  if (!sec) return <div className="space-y-4"><Link to="/learn" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700"><ChevronLeft className="size-3.5" /> 단원 목록</Link><Card title={u.title}>아직 등록된 학습 내용이 없습니다.</Card></div>
   const isDone = u.completedSectionIds.includes(sec.id)
 
   return (
