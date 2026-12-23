@@ -30,7 +30,7 @@ const IMPORT_SAMPLE = JSON.stringify(
   2,
 )
 
-type Tab = 'sections' | 'docs'
+type Tab = 'sections' | 'questions' | 'docs'
 
 export function ContentsPage() {
   const units = useQuery({ queryKey: ['admin', 'units'], queryFn: adminApi.units })
@@ -100,7 +100,7 @@ export function ContentsPage() {
                     </button>
                   ))}
                 </div>
-                {tab === 'sections' ? <SectionsTab key={unit.id} unit={unit} /> : <DocsTab key={unit.id} unit={unit} docs={docsOf(unit.id)} loading={docs.isLoading} onRefresh={() => docs.refetch()} />}
+                {tab === 'sections' ? <SectionsTab key={unit.id} unit={unit} /> : tab === 'questions' ? <QuestionsTab key={unit.id} unit={unit} /> : <DocsTab key={unit.id} unit={unit} docs={docsOf(unit.id)} loading={docs.isLoading} onRefresh={() => docs.refetch()} />}
               </>
             ) : (
               <Card>단원이 없습니다. "새 단원"으로 만드세요.</Card>
@@ -265,6 +265,41 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
       )}
 
     </div>
+  )
+}
+
+function QuestionsTab({ unit }: { unit: AdminUnit }) {
+  const [json, setJson] = useState('')
+  const [parseError, setParseError] = useState('')
+  const importQuestions = useMutation({ mutationFn: (questions: unknown[]) => adminApi.importQuestions(unit.id, questions) })
+  const sample = JSON.stringify([{ question_id: 'example-001', question_type: 'mcq', prompt: '??? ?????.', difficulty: 'easy', is_active: true, max_score: 1, explanation: '?? ??', private_grading_material: null, choices: ['?? 1', '?? 2'], correct_choice: 1, rubric: null, source_refs: [] }], null, 2)
+  function run() {
+    setParseError('')
+    importQuestions.reset()
+    try {
+      const parsed: unknown = JSON.parse(json)
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        setParseError('?? ??? ?? ?? ?? ?? JSON ??? ?????.')
+        return
+      }
+      importQuestions.mutate(parsed)
+    } catch {
+      setParseError('JSON ??? ???? ????.')
+    }
+  }
+  return (
+    <Card title="?? ?? JSON ?? ??">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between"><Label>JSON ?? ?? ????</Label><button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setJson(sample)}>?? ??</button></div>
+        <Input type="file" accept=".json,application/json" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { try { setJson(await file.text()); setParseError('') } catch { setParseError('??? ?? ?????.') } } }} />
+        <Textarea rows={16} value={json} onChange={(e) => setJson(e.target.value)} className="font-mono text-xs" placeholder="[ { ... } ]" />
+        <p className="text-xs text-slate-500">?? ID? ?? ???? ???? ???. ?? ID? ??? ?? ??? ?????. ??? ?? ??? 0?? ?????. ?? ???? ?????? ??? ? ????.</p>
+        {parseError && <p className="text-xs text-rose-600">{parseError}</p>}
+        <ErrorBox error={importQuestions.error} />
+        {importQuestions.data && <p className="text-xs text-emerald-700">?? {importQuestions.data.created}?? ??????.</p>}
+        <Button disabled={!json.trim()} loading={importQuestions.isPending} onClick={run}>?? ??</Button>
+      </div>
+    </Card>
   )
 }
 

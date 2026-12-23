@@ -15,6 +15,7 @@ import type {
   UpdateUserRequest,
 } from '@/api/types'
 import { COURSES, UNITS } from '../db/content'
+import { QUESTION_BANK, type BankQuestion } from '../db/questionBank'
 import { addAudit, courseIdsOf, now, toAdminUser, type MockDb, type MockTrace } from '../db'
 import { expireOverdueExams } from '../logic/examExpiry'
 import { buildBoard } from '../logic/vision'
@@ -164,6 +165,30 @@ export const adminHandlers = [
     }
     addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'section.import', targetId: unit.id, request_id: requestId, after: { created, updated } })
     return { created, updated } satisfies ImportSectionsResult
+  }),
+
+  route('post', '/admin/units/:id/questions\\:import', [...ADMIN], async ({ db, user, params, body, requestId }) => {
+    const unit = UNITS.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '??? ????.')
+    const input = await body<unknown>()
+    if (!Array.isArray(input) || !input.length) return fail(400, 'INVALID_QUESTION', '?? ??? ?????.')
+    const seen = new Set<string>()
+    const questions: BankQuestion[] = input.map((q: any) => {
+      if (!q || typeof q.question_id !== 'string' || !q.question_id.trim() || typeof q.prompt !== 'string' || !q.prompt.trim() || !['mcq', 'essay'].includes(q.question_type) || (q.difficulty != null && !['easy', 'medium', 'hard'].includes(q.difficulty)) || (q.is_active != null && typeof q.is_active !== 'boolean') || !Number.isFinite(q.max_score) || q.max_score <= 0 || (q.source_refs != null && !Array.isArray(q.source_refs))) return fail(400, 'INVALID_QUESTION', '?? ??? ?? ??? ?????.')
+      const id = q.question_id.trim()
+      if (seen.has(id)) return fail(400, 'DUPLICATE_QUESTION_ID', '?? ID? ???????.')
+      seen.add(id)
+      if (QUESTION_BANK.some((item) => item.id === id)) return fail(409, 'QUESTION_ID_EXISTS', `?? ???? ?? ID???: ${id}`)
+      const base = { id, unitId: unit.id, prompt: q.prompt, difficulty: q.difficulty ?? undefined, isActive: q.is_active ?? true, sourceRefs: q.source_refs ?? [] }
+      if (q.question_type === 'mcq') {
+        if (!Array.isArray(q.choices) || q.choices.length < 2 || q.choices.some((c: unknown) => typeof c !== 'string' || !c.trim()) || !Number.isInteger(q.correct_choice) || q.correct_choice < 0 || q.correct_choice >= q.choices.length || !q.explanation || q.rubric != null || q.max_score !== 1) return fail(400, 'INVALID_QUESTION', '??? ??? ??? ??? ?????.')
+        return { ...base, questionType: 'mcq', choices: q.choices, correctChoice: q.correct_choice, explanation: q.explanation, maxScore: 1 }
+      }
+      if (q.choices != null || q.correct_choice != null || !Array.isArray(q.rubric) || !q.rubric.length || q.rubric.some((r: any) => !r.rubricId || !r.criterion || !(r.points > 0) || !Array.isArray(r.strict) || !r.strict.length) || new Set(q.rubric.map((r: any) => r.rubricId)).size !== q.rubric.length || Math.abs(q.rubric.reduce((sum: number, r: any) => sum + r.points, 0) - q.max_score) > 1e-9) return fail(400, 'INVALID_QUESTION', '??? ?? ??? ?????.')
+      return { ...base, questionType: 'essay', maxScore: q.max_score, rubric: q.rubric.map((r: any) => ({ ...r, lenient: r.lenient ?? r.strict, acceptedAnswer: r.acceptedAnswer ?? r.criterion })) }
+    })
+    QUESTION_BANK.push(...questions)
+    addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'question.import', targetId: unit.id, request_id: requestId, after: { created: questions.length } })
+    return { created: questions.length, updated: 0 }
   }),
 
   route('patch', '/admin/units/:id', [...ADMIN], async ({ db, user, params, body, requestId }) => {
