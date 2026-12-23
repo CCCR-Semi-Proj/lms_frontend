@@ -168,22 +168,22 @@ export const adminHandlers = [
   }),
 
   route('post', '/admin/units/:id/questions\\:import', [...ADMIN], async ({ db, user, params, body, requestId }) => {
-    const unit = UNITS.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '??? ????.')
+    const unit = UNITS.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '단원이 없습니다.')
     const input = await body<unknown>()
-    if (!Array.isArray(input) || !input.length) return fail(400, 'INVALID_QUESTION', '?? ??? ?????.')
+    if (!Array.isArray(input) || !input.length) return fail(400, 'INVALID_QUESTION', '문제 배열을 확인하세요.')
     const seen = new Set<string>()
     const questions: BankQuestion[] = input.map((q: any) => {
-      if (!q || typeof q.question_id !== 'string' || !q.question_id.trim() || typeof q.prompt !== 'string' || !q.prompt.trim() || !['mcq', 'essay'].includes(q.question_type) || (q.difficulty != null && !['easy', 'medium', 'hard'].includes(q.difficulty)) || (q.is_active != null && typeof q.is_active !== 'boolean') || !Number.isFinite(q.max_score) || q.max_score <= 0 || (q.source_refs != null && !Array.isArray(q.source_refs))) return fail(400, 'INVALID_QUESTION', '?? ??? ?? ??? ?????.')
+      if (!q || typeof q.question_id !== 'string' || !q.question_id.trim() || typeof q.prompt !== 'string' || !q.prompt.trim() || !['mcq', 'essay'].includes(q.question_type) || (q.difficulty != null && !['easy', 'medium', 'hard'].includes(q.difficulty)) || (q.is_active != null && typeof q.is_active !== 'boolean') || !Number.isFinite(q.max_score) || q.max_score <= 0 || (q.source_refs != null && !Array.isArray(q.source_refs))) return fail(400, 'INVALID_QUESTION', '문제 형식과 필수 항목을 확인하세요.')
       const id = q.question_id.trim()
-      if (seen.has(id)) return fail(400, 'DUPLICATE_QUESTION_ID', '?? ID? ???????.')
+      if (seen.has(id)) return fail(400, 'DUPLICATE_QUESTION_ID', '문제 ID가 중복되었습니다.')
       seen.add(id)
-      if (QUESTION_BANK.some((item) => item.id === id)) return fail(409, 'QUESTION_ID_EXISTS', `?? ???? ?? ID???: ${id}`)
+      if (QUESTION_BANK.some((item) => item.id === id)) return fail(409, 'QUESTION_ID_EXISTS', `이미 존재하는 문제 ID입니다: ${id}`)
       const base = { id, unitId: unit.id, prompt: q.prompt, difficulty: q.difficulty ?? undefined, isActive: q.is_active ?? true, sourceRefs: q.source_refs ?? [] }
       if (q.question_type === 'mcq') {
-        if (!Array.isArray(q.choices) || q.choices.length < 2 || q.choices.some((c: unknown) => typeof c !== 'string' || !c.trim()) || !Number.isInteger(q.correct_choice) || q.correct_choice < 0 || q.correct_choice >= q.choices.length || !q.explanation || q.rubric != null || q.max_score !== 1) return fail(400, 'INVALID_QUESTION', '??? ??? ??? ??? ?????.')
+        if (!Array.isArray(q.choices) || q.choices.length < 2 || q.choices.some((c: unknown) => typeof c !== 'string' || !c.trim()) || !Number.isInteger(q.correct_choice) || q.correct_choice < 0 || q.correct_choice >= q.choices.length || !q.explanation || q.rubric != null || q.max_score !== 1) return fail(400, 'INVALID_QUESTION', '객관식 문제의 보기와 정답을 확인하세요.')
         return { ...base, questionType: 'mcq', choices: q.choices, correctChoice: q.correct_choice, explanation: q.explanation, maxScore: 1 }
       }
-      if (q.choices != null || q.correct_choice != null || !Array.isArray(q.rubric) || !q.rubric.length || q.rubric.some((r: any) => !r.rubricId || !r.criterion || !(r.points > 0) || !Array.isArray(r.strict) || !r.strict.length) || new Set(q.rubric.map((r: any) => r.rubricId)).size !== q.rubric.length || Math.abs(q.rubric.reduce((sum: number, r: any) => sum + r.points, 0) - q.max_score) > 1e-9) return fail(400, 'INVALID_QUESTION', '??? ?? ??? ?????.')
+      if (q.choices != null || q.correct_choice != null || !Array.isArray(q.rubric) || !q.rubric.length || q.rubric.some((r: any) => !r.rubricId || !r.criterion || !(r.points > 0) || !Array.isArray(r.strict) || !r.strict.length) || new Set(q.rubric.map((r: any) => r.rubricId)).size !== q.rubric.length || Math.abs(q.rubric.reduce((sum: number, r: any) => sum + r.points, 0) - q.max_score) > 1e-9) return fail(400, 'INVALID_QUESTION', '서술형 채점 기준을 확인하세요.')
       return { ...base, questionType: 'essay', maxScore: q.max_score, rubric: q.rubric.map((r: any) => ({ ...r, lenient: r.lenient ?? r.strict, acceptedAnswer: r.acceptedAnswer ?? r.criterion })) }
     })
     QUESTION_BANK.push(...questions)

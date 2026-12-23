@@ -90,7 +90,7 @@ export function ContentsPage() {
               <>
                 <UnitHeader unit={unit} />
                 <div className="flex gap-1 border-b border-slate-200">
-                  {([['sections', `섹션 (${unit.sectionCount})`], ['docs', `문서 (${unit.docCount})`]] as const).map(([k, label]) => (
+                  {([['sections', `섹션 (${unit.sectionCount})`], ['questions', '단원 문제'], ['docs', `문서 (${unit.docCount})`]] as const).map(([k, label]) => (
                     <button
                       key={k}
                       onClick={() => setTab(k)}
@@ -272,32 +272,32 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
   const [json, setJson] = useState('')
   const [parseError, setParseError] = useState('')
   const importQuestions = useMutation({ mutationFn: (questions: unknown[]) => adminApi.importQuestions(unit.id, questions) })
-  const sample = JSON.stringify([{ question_id: 'example-001', question_type: 'mcq', prompt: '??? ?????.', difficulty: 'easy', is_active: true, max_score: 1, explanation: '?? ??', private_grading_material: null, choices: ['?? 1', '?? 2'], correct_choice: 1, rubric: null, source_refs: [] }], null, 2)
+  const sample = JSON.stringify([{ question_id: 'example-001', question_type: 'mcq', prompt: '문제를 입력하세요.', difficulty: 'easy', is_active: true, max_score: 1, explanation: '정답 해설', private_grading_material: null, choices: ['보기 1', '보기 2'], correct_choice: 1, rubric: null, source_refs: [] }], null, 2)
   function run() {
     setParseError('')
     importQuestions.reset()
     try {
       const parsed: unknown = JSON.parse(json)
       if (!Array.isArray(parsed) || parsed.length === 0) {
-        setParseError('?? ??? ?? ?? ?? ?? JSON ??? ?????.')
+        setParseError('문제 객체가 담긴 비어 있지 않은 JSON 배열을 입력하세요.')
         return
       }
       importQuestions.mutate(parsed)
     } catch {
-      setParseError('JSON ??? ???? ????.')
+      setParseError('JSON 형식이 올바르지 않습니다.')
     }
   }
   return (
-    <Card title="?? ?? JSON ?? ??">
+    <Card title="단원 문제 JSON 일괄 등록">
       <div className="space-y-3">
-        <div className="flex items-center justify-between"><Label>JSON ?? ?? ????</Label><button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setJson(sample)}>?? ??</button></div>
-        <Input type="file" accept=".json,application/json" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { try { setJson(await file.text()); setParseError('') } catch { setParseError('??? ?? ?????.') } } }} />
+        <div className="flex items-center justify-between"><Label>JSON 파일 또는 붙여넣기</Label><button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setJson(sample)}>예시 넣기</button></div>
+        <Input type="file" accept=".json,application/json" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { try { setJson(await file.text()); setParseError('') } catch { setParseError('파일을 읽지 못했습니다.') } } }} />
         <Textarea rows={16} value={json} onChange={(e) => setJson(e.target.value)} className="font-mono text-xs" placeholder="[ { ... } ]" />
-        <p className="text-xs text-slate-500">?? ID? ?? ???? ???? ???. ?? ID? ??? ?? ??? ?????. ??? ?? ??? 0?? ?????. ?? ???? ?????? ??? ? ????.</p>
+        <p className="text-xs text-slate-500">문제 ID는 전체 단원에서 고유해야 합니다. 기존 ID가 있으면 전체 등록이 취소됩니다. 객관식 정답 번호는 0부터 시작합니다. 활성 객관식은 모의시험에도 출제될 수 있습니다.</p>
         {parseError && <p className="text-xs text-rose-600">{parseError}</p>}
         <ErrorBox error={importQuestions.error} />
-        {importQuestions.data && <p className="text-xs text-emerald-700">?? {importQuestions.data.created}?? ??????.</p>}
-        <Button disabled={!json.trim()} loading={importQuestions.isPending} onClick={run}>?? ??</Button>
+        {importQuestions.data && <p className="text-xs text-emerald-700">문제 {importQuestions.data.created}개를 등록했습니다.</p>}
+        <Button disabled={!json.trim()} loading={importQuestions.isPending} onClick={run}>문제 등록</Button>
       </div>
     </Card>
   )
