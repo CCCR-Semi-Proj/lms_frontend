@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { adminApi } from '@/api/endpoints'
-import type { CreateUserRequest, Role } from '@/api/types'
+import type { AdminUser, CreateUserRequest, Role } from '@/api/types'
 import { Badge, Button, Card, cn, ErrorBox, Input, Modal, PageHeader, Select, Spinner, Table, Td } from '@/components/ui'
 import { dateTime, secondsAgo } from '@/lib/format'
 
@@ -35,6 +35,7 @@ export function UsersPage() {
   const [courseIds, setCourseIds] = useState<string[]>([])
   const [createdName, setCreatedName] = useState('')
   const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all')
+  const [detail, setDetail] = useState<AdminUser | null>(null)
   const create = useMutation({
     mutationFn: adminApi.createUser,
     onSuccess: (created) => {
@@ -117,7 +118,7 @@ export function UsersPage() {
       <Card title="계정" bodyClassName="p-0" actions={<Button onClick={() => { setCreatedName(''); setOpen(true) }}>계정 생성</Button>}>
         <Table head={['이름', '이메일', '역할', '담당·수강 과목', '상태', '마지막 로그인']}>
           {users.data?.filter((u) => roleFilter === 'all' || u.role === roleFilter).map((u) => (
-            <tr key={u.id}>
+            <tr key={u.id} onClick={() => setDetail(u)} className="cursor-pointer hover:bg-slate-50">
               <Td className="whitespace-nowrap font-medium">{u.name}</Td>
               <Td className="text-slate-500">{u.email}</Td>
               <Td><Badge tone={ROLE_TONE[u.role]}>{ROLE[u.role]}</Badge></Td>
@@ -141,6 +142,8 @@ export function UsersPage() {
           ))}
         </Table>
       </Card>
+
+      <UserDetail user={detail} onClose={() => setDetail(null)} />
 
       <Card title="역할별 권한 요약" className="mt-4" bodyClassName="p-0">
         <Table head={['기능', ...ROLES.map((r) => ROLE[r])]}>
@@ -172,5 +175,40 @@ export function UsersPage() {
         </details>
       </Card>
     </>
+  )
+}
+
+/** 계정 상세: 기본 정보와 이 사용자가 남긴 최근 감사 기록. 감사 로그는 관리자 화면과 같은 쿼리를 쓴다 */
+function UserDetail({ user, onClose }: { user: AdminUser | null; onClose: () => void }) {
+  const audit = useQuery({ queryKey: ['admin', 'audit'], queryFn: adminApi.auditLogs, enabled: !!user })
+  const mine = (audit.data ?? []).filter((a) => a.actorUserId === user?.id).slice(0, 10)
+  return (
+    <Modal open={!!user} onClose={onClose} title={user ? user.name : ''}>
+      {user && (
+        <div className="space-y-4 text-sm">
+          <dl className="grid grid-cols-[90px_minmax(0,1fr)] gap-y-1.5 text-xs">
+            <dt className="text-slate-500">이메일</dt><dd>{user.email}</dd>
+            <dt className="text-slate-500">역할</dt><dd><Badge tone={ROLE_TONE[user.role]}>{ROLE[user.role]}</Badge></dd>
+            <dt className="text-slate-500">{user.role === 'instructor' ? '담당 과목' : user.role === 'learner' ? '수강 과목' : '과목'}</dt><dd>{user.courseIds.length ? user.courseIds.join(', ') : '-'}</dd>
+            <dt className="text-slate-500">상태</dt><dd>{user.active ? '활성' : '비활성'}</dd>
+            <dt className="text-slate-500">마지막 로그인</dt><dd>{user.lastLoginAt ? `${dateTime(user.lastLoginAt)} (${secondsAgo(user.lastLoginAt)})` : '기록 없음'}</dd>
+          </dl>
+          <div>
+            <div className="mb-1 text-xs font-semibold text-slate-500">최근 감사 기록 (이 사용자가 한 행위)</div>
+            {audit.isLoading ? <Spinner /> : mine.length ? (
+              <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-xs">
+                {mine.map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                    <span className={cn('font-mono', a.action.includes('denied') ? 'text-rose-600' : 'text-slate-700')}>{a.action}</span>
+                    <span className="shrink-0 text-slate-400">{dateTime(a.createdAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-xs text-slate-400">감사 로그에 남은 행위가 없습니다.</p>}
+            <p className="mt-1 text-[11px] text-slate-400">전체 기록은 감사 로그 화면에서 이름으로 검색하세요.</p>
+          </div>
+        </div>
+      )}
+    </Modal>
   )
 }
