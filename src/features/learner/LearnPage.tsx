@@ -124,35 +124,42 @@ function UnitView({ unitId }: { unitId: string }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
-      {/* 목차 + 본문: 1280px 이상에서는 나란히, 그 아래에서는 목차를 본문 위에 둔다. 튜터는 lg부터 항상 옆에 있다 */}
-      <div className="grid min-w-0 content-start gap-4 xl:grid-cols-[200px_minmax(0,1fr)]">
-      {/* 섹션 목차 */}
+      {/* 왼쪽: 섹션 목록(위) + 섹션 내용(아래). 오른쪽: 튜터(lg부터 항상 옆) */}
+      <div className="min-w-0 space-y-4">
+      {/* 단원 정보와 섹션 목록을 위에, 섹션 내용을 아래에 둔다 */}
       <div className="space-y-3">
         <Link to="/learn" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700">
           <ChevronLeft className="size-3.5" /> 단원 목록
         </Link>
-        <div>
-          <div className="text-xs text-slate-400">{u.sortOrder}단원</div>
-          <div className="font-semibold">{u.title}</div>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <div className="text-xs text-slate-400">{u.sortOrder}단원</div>
+            <div className="text-lg font-semibold">{u.title}</div>
+          </div>
+          <div className="flex w-48 items-center gap-2 text-xs text-slate-500">
+            <ProgressBar value={u.completedSectionIds.length / u.sectionCount} tone={u.completed ? 'green' : 'brand'} />
+            <span className="shrink-0">{u.completedSectionIds.length}/{u.sectionCount}</span>
+          </div>
         </div>
-        <ProgressBar value={u.completedSectionIds.length / u.sectionCount} tone={u.completed ? 'green' : 'brand'} />
-        <nav className="space-y-1">
+        <nav className="flex flex-wrap gap-2" aria-label="섹션 목록">
           {u.sections.map((s, i) => (
             <button
               key={s.id}
               onClick={() => setActive(i)}
-              className={cn('flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm', i === active ? 'bg-white font-medium shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white')}
+              aria-current={i === active ? 'step' : undefined}
+              className={cn('flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-left text-sm', i === active ? 'border-brand-500 bg-white font-medium text-slate-900 shadow-sm ring-1 ring-brand-100' : 'border-slate-200 bg-white/60 text-slate-600 hover:border-slate-300 hover:bg-white')}
             >
-              {u.completedSectionIds.includes(s.id) ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" /> : <Circle className="mt-0.5 size-4 shrink-0 text-slate-300" />}
-              <span className="min-w-0 flex-1">{s.title}</span>
-              {s.kind !== 'lesson' && (() => { const K = KIND[s.kind]; return <K.icon aria-label={K.label} className={cn('mt-0.5 size-3.5 shrink-0', K.className)} /> })()}
+              {u.completedSectionIds.includes(s.id) ? <CheckCircle2 className="size-4 shrink-0 text-emerald-500" /> : <Circle className="size-4 shrink-0 text-slate-300" />}
+              <span className="text-xs text-slate-400">{i + 1}</span>
+              <span>{s.title}</span>
+              {s.kind !== 'lesson' && (() => { const K = KIND[s.kind]; return <K.icon aria-label={K.label} className={cn('size-3.5 shrink-0', K.className)} /> })()}
             </button>
           ))}
         </nav>
         {u.completed && (
-          <div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
             단원 완료! 이제 이 단원에서 AI 문제가 출제됩니다.
-            <Button size="sm" variant="success" className="mt-2 w-full" onClick={() => navigate(`/quiz?unitId=${u.id}`)}>
+            <Button size="sm" variant="success" onClick={() => navigate(`/quiz?unitId=${u.id}`)}>
               <PenLine className="size-3.5" /> 단원 문제 풀기
             </Button>
           </div>
