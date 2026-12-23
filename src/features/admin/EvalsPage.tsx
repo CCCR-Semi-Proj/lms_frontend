@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { adminApi } from '@/api/endpoints'
 import type { TraceEvent } from '@/api/types'
 import { Badge, Card, cn, Empty, ErrorBox, PageHeader, Spinner, Stat, Table, Td } from '@/components/ui'
@@ -16,6 +16,13 @@ export function EvalsPage() {
   if (ev.isLoading) return <Spinner />
   if (!ev.data) return <ErrorBox error={ev.error} />
   const d = ev.data
+  type Row = (typeof d.rows)[number]
+  /** 열 기준 최고값(max/min)이면 강조 스타일. 행이 하나뿐이거나 값이 모두 같으면 강조하지 않는다 */
+  const top = (pick: (r: Row) => number, mode: 'max' | 'min', r: Row) => {
+    const vals = d.rows.map(pick)
+    const target = mode === 'max' ? Math.max(...vals) : Math.min(...vals)
+    return new Set(vals).size > 1 && pick(r) === target ? 'bg-emerald-50 font-semibold text-emerald-700' : ''
+  }
   const chart = d.rows.map((r) => ({ name: r.model.replace(/^(bedrock|openai)\//, ''), 정답률: +(r.accuracy * 100).toFixed(1), 근거일치: +(r.citationMatch * 100).toFixed(1) }))
 
   return (
@@ -31,44 +38,46 @@ export function EvalsPage() {
         <Stat label="AI·강사 일치율" value={pct(d.appeals.aiInstructorAgreement)} sub={d.appeals.processed ? '' : '분모 0 → N/A'} />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <Card title="모델별 비교" bodyClassName="p-0">
-          <Table head={['모델', '프롬프트', '정답률', '근거 일치', '평균 지연', 'p95', '토큰(in/out)', '100건 비용', '차단률']}>
-            {d.rows.map((r) => (
-              <tr key={r.model}>
-                <Td>
-                  <div className="font-mono text-xs">{r.model}</div>
+      <Card className="mt-4" title="모델별 비교" actions={<span className="text-xs text-slate-400">초록: 열 기준 가장 좋은 값</span>} bodyClassName="p-0">
+        <Table head={['모델', '정답률', '근거 일치', '지연 평균 / p95', '토큰 in / out', '100건 비용', '차단률']}>
+          {d.rows.map((r) => (
+            <tr key={r.model}>
+              <Td>
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="font-medium">{r.model.replace(/^(bedrock|openai)\//, '')}</span>
                   <Badge tone={r.provider === 'bedrock' ? 'amber' : 'gray'}>{r.provider}</Badge>
-                </Td>
-                <Td className="text-xs">{r.promptVersion}</Td>
-                <Td className="font-semibold">{pct(r.accuracy, 1)}</Td>
-                <Td>{pct(r.citationMatch, 1)}</Td>
-                <Td>{r.avgLatencyMs}ms</Td>
-                <Td>{r.p95LatencyMs}ms</Td>
-                <Td className="text-xs">{r.avgInputTokens}/{r.avgOutputTokens}</Td>
-                <Td>{usd(r.costPer100Usd)}</Td>
-                <Td>{pct(r.blockRate, 1)}</Td>
-              </tr>
-            ))}
-          </Table>
-        </Card>
-        <Card title="정답률·근거 일치">
-          <div className="h-56">
-            <ResponsiveContainer>
-              <BarChart data={chart}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="name" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={36} />
-                <Tooltip formatter={(v) => `${v}%`} />
-                <Bar dataKey="정답률" fill="#3b6cf6" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="근거일치" fill="#a78bfa" radius={[3, 3, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-      </div>
+                </div>
+                <div className="text-[11px] text-slate-400">프롬프트 {r.promptVersion}</div>
+              </Td>
+              <Td className={top((x) => x.accuracy, 'max', r)}>{pct(r.accuracy, 1)}</Td>
+              <Td className={top((x) => x.citationMatch, 'max', r)}>{pct(r.citationMatch, 1)}</Td>
+              <Td className={cn('whitespace-nowrap', top((x) => x.avgLatencyMs, 'min', r))}>
+                {r.avgLatencyMs} <span className="text-slate-400">/ {r.p95LatencyMs} ms</span>
+              </Td>
+              <Td className="whitespace-nowrap text-slate-600">{r.avgInputTokens} <span className="text-slate-400">/</span> {r.avgOutputTokens}</Td>
+              <Td className={top((x) => x.costPer100Usd, 'min', r)}>{usd(r.costPer100Usd)}</Td>
+              <Td>{pct(r.blockRate, 1)}</Td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card className="mt-4" title="정답률·근거 일치">
+        <div className="h-56">
+          <ResponsiveContainer>
+            <BarChart data={chart}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+              <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+              <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={36} />
+              <Tooltip formatter={(v) => `${v}%`} />
+              <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+              <Bar dataKey="정답률" fill="#3b6cf6" radius={[3, 3, 0, 0]} />
+              <Bar dataKey="근거일치" fill="#a78bfa" radius={[3, 3, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+      <div className="mt-4 grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
         <Card title="최근 요청" bodyClassName="p-0">
           {traces.data?.length ? (
             <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
@@ -100,8 +109,8 @@ export function EvalsPage() {
                   <tr key={i}>
                     <Td className="whitespace-nowrap text-xs">{dateTime(e.createdAt)}</Td>
                     <Td className="whitespace-nowrap">{KIND_LABEL[e.kind]}</Td>
-                    <Td className="font-mono text-xs">{e.name}</Td>
-                    <Td>{e.status ? <Badge tone={e.status === 'blocked' ? 'red' : 'gray'}>{e.status}</Badge> : '-'}</Td>
+                    <Td className="min-w-0 break-all font-mono text-xs">{e.name}</Td>
+                    <Td>{e.status ? <Badge tone={e.status === 'blocked' ? 'red' : 'gray'} className="whitespace-nowrap">{e.status}</Badge> : '-'}</Td>
                     <Td className="whitespace-nowrap">{e.durationMs === null ? '-' : `${e.durationMs}ms`}</Td>
                   </tr>
                 ))}
