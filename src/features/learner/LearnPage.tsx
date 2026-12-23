@@ -1,20 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, BookMarked, CheckCircle2, ChevronLeft, Circle, FlaskConical, PenLine, PlayCircle } from 'lucide-react'
+import { AlertTriangle, BookOpen, CheckCircle2, ChevronLeft, Circle, FlaskConical, Link2, PenLine, PlayCircle } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { learningApi } from '@/api/endpoints'
 import type { SectionKind } from '@/api/types'
 import { Badge, Button, Card, cn, ErrorBox, PageHeader, ProgressBar, Prose, Spinner } from '@/components/ui'
+import { IS_MOCK } from '@/lib/env'
 import { useAuth } from '@/stores/auth'
 import { TutorPanel } from './TutorPanel'
 import { useCourseId } from './useCourseId'
 
-const KIND: Record<SectionKind, { label: string; tone: 'blue' | 'green' | 'gray' }> = {
-  lesson: { label: '본문', tone: 'blue' },
-  lab: { label: '실습 가이드', tone: 'green' },
-  reference: { label: '참고 문서', tone: 'gray' },
+/** 섹션 종류는 제목 앞 아이콘으로 구분한다. 글자는 툴팁으로만 둔다 */
+const KIND: Record<SectionKind, { label: string; icon: typeof BookOpen; className: string }> = {
+  lesson: { label: '본문', icon: BookOpen, className: 'text-brand-600' },
+  lab: { label: '실습 가이드', icon: FlaskConical, className: 'text-emerald-600' },
+  reference: { label: '참고 문서', icon: Link2, className: 'text-slate-500' },
 }
+
+/** 데모용 질문(학습 범위 밖 질문)은 목 모드에서만 추천한다 */
+const tutorSuggestions = (unitTitle: string) => [
+  `${unitTitle}의 핵심을 요약해 줘`,
+  '보안그룹을 다 열면 어떻게 되나요?',
+  'RDS Multi-AZ는 읽기 성능을 올려 주나요?',
+  ...(IS_MOCK ? ['오늘 서울 날씨 알려줘'] : []),
+]
 
 export function LearnPage() {
   const { unitId } = useParams()
@@ -113,7 +123,9 @@ function UnitView({ unitId }: { unitId: string }) {
   const isDone = u.completedSectionIds.includes(sec.id)
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_380px]">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+      {/* 목차 + 본문: 1280px 이상에서는 나란히, 그 아래에서는 목차를 본문 위에 둔다. 튜터는 lg부터 항상 옆에 있다 */}
+      <div className="grid min-w-0 content-start gap-4 xl:grid-cols-[200px_minmax(0,1fr)]">
       {/* 섹션 목차 */}
       <div className="space-y-3">
         <Link to="/learn" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700">
@@ -132,7 +144,8 @@ function UnitView({ unitId }: { unitId: string }) {
               className={cn('flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm', i === active ? 'bg-white font-medium shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white')}
             >
               {u.completedSectionIds.includes(s.id) ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" /> : <Circle className="mt-0.5 size-4 shrink-0 text-slate-300" />}
-              <span>{s.title}</span>
+              <span className="min-w-0 flex-1">{s.title}</span>
+              {s.kind !== 'lesson' && (() => { const K = KIND[s.kind]; return <K.icon aria-label={K.label} className={cn('mt-0.5 size-3.5 shrink-0', K.className)} /> })()}
             </button>
           ))}
         </nav>
@@ -150,9 +163,8 @@ function UnitView({ unitId }: { unitId: string }) {
       <Card
         title={
           <span className="flex items-center gap-2">
-            {sec.kind === 'lab' ? <FlaskConical className="size-4" /> : <BookMarked className="size-4" />}
+            {(() => { const K = KIND[sec.kind]; return <span title={K.label} aria-label={K.label}><K.icon className={cn('size-4', K.className)} /></span> })()}
             {sec.title}
-            <Badge tone={KIND[sec.kind].tone}>{KIND[sec.kind].label}</Badge>
           </span>
         }
       >
@@ -186,6 +198,7 @@ function UnitView({ unitId }: { unitId: string }) {
         </div>
         <ErrorBox error={complete.error} className="mt-2" />
       </Card>
+      </div>
 
       {/* 튜터 */}
       <TutorPanel
@@ -193,8 +206,8 @@ function UnitView({ unitId }: { unitId: string }) {
         courseId={courseId}
         mode="study"
         unitId={unitId}
-        className="h-[calc(100vh-8rem)] xl:sticky xl:top-0"
-        suggestions={[`${u.title}의 핵심을 요약해 줘`, '보안그룹을 다 열면 어떻게 되나요?', 'RDS Multi-AZ는 읽기 성능을 올려 주나요?', '오늘 서울 날씨 알려줘']}
+        className="h-[calc(100vh-8rem)] lg:sticky lg:top-0"
+        suggestions={tutorSuggestions(u.title)}
       />
     </div>
   )
