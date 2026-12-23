@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Camera, CameraOff, CheckCircle2, ChevronDown, ChevronRight, Clock, Lock, ShieldCheck, Video } from 'lucide-react'
+import { Camera, CameraOff, Check, CheckCircle2, ChevronDown, ChevronRight, Clock, Lock, Minus, ShieldCheck, UserCheck, UserX, Video, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '@/api/client'
 import { examApi } from '@/api/endpoints'
 import type { ClientSeatState, ExamResult, ExamSession, ExamSummary, VisionMessage } from '@/api/types'
-import { Badge, Button, Card, cn, Empty, ErrorBox, PageHeader, ProgressBar, Spinner } from '@/components/ui'
+import { Badge, Button, Card, cn, ErrorBox, Modal, PageHeader, ProgressBar, Spinner, Tabs } from '@/components/ui'
+import { IS_MOCK } from '@/lib/env'
 import { dateTime } from '@/lib/format'
 import { TutorPanel } from './TutorPanel'
 import { useCourseId } from './useCourseId'
@@ -226,8 +227,9 @@ function ExamLobby({ runtime, virtualCam, setVirtualCam, onOpenResult }: { runti
           </div>
           <div className="mt-4 border-t border-slate-100 pt-4">
             <Button className="w-full" loading={start.isPending} disabled={busy} onClick={() => start.mutate()} variant={ready ? 'primary' : 'secondary'}>
-              시험 시작 {ready ? '' : '(준비 안 됨)'}
+              시험 시작
             </Button>
+            {!ready && <p className="mt-2 text-center text-xs text-slate-500">{agreed ? '카메라 준비가 끝나면 시험을 시작할 수 있어요.' : '안내에 동의하고 카메라를 준비하면 시험을 시작할 수 있어요.'}</p>}
             <ErrorBox error={start.error} className="mt-2" />
           </div>
         </Card>
@@ -245,7 +247,7 @@ function ExamHistory({ courseId, onOpen }: { courseId: string; onOpen: (examSess
     <Card title="지난 모의시험" className="mt-4" bodyClassName="p-0">
       {history.isLoading && <Spinner />}
       <ErrorBox error={history.error} className="m-4" />
-      {history.data && !history.data.length && <div className="p-4"><Empty>아직 응시한 모의시험이 없습니다.</Empty></div>}
+      {history.data && !history.data.length && <p className="px-4 py-3 text-sm text-slate-400">아직 응시한 모의시험이 없습니다.</p>}
       <ul className="divide-y divide-slate-100">
         {history.data?.map((exam) => <ExamHistoryRow key={exam.examSessionId} exam={exam} onOpen={onOpen} />)}
       </ul>
@@ -402,7 +404,25 @@ function ExamLockCard({ lock, keepNote }: { lock: ExamLock; keepNote: boolean })
 const noopSubscribe = () => () => {}
 const nullSnapshot = () => null
 
-const SEAT_LABEL: Record<ClientSeatState, string> = { present: '착석(이석 미확정)', absent: '이석', camera_error: '카메라 오류' }
+const SEAT_LABEL: Record<ClientSeatState, string> = { present: '자리 확인됨', absent: '자리 비움', camera_error: '카메라 확인 필요' }
+
+/** 시험 바에 두는 작은 자리 확인 상태. 아이콘과 글자를 함께 쓴다 */
+function SeatChip({ label, tone, onClick }: { label: string; tone: 'ok' | 'warn' | 'bad' | 'idle'; onClick?: () => void }) {
+  const Icon = tone === 'ok' ? UserCheck : tone === 'bad' ? CameraOff : tone === 'warn' ? UserX : Camera
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="자리 확인 상태 (눌러서 카메라·보낸 정보 보기)"
+      className={cn(
+        'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium',
+        tone === 'ok' ? 'bg-emerald-500/15 text-emerald-300' : tone === 'bad' ? 'bg-rose-500/20 text-rose-200' : tone === 'warn' ? 'bg-amber-500/20 text-amber-200' : 'bg-white/10 text-slate-300',
+      )}
+    >
+      <Icon className="size-3.5" /> {label}
+    </button>
+  )
+}
 
 /** 서버가 이미 끝낸 시험이면 제출 대신 결과를 받아 온다 (시간 초과로 서버가 닫았거나 다른 탭에서 제출한 경우) */
 const ENDED_CODES = new Set(['EXAM_EXPIRED', 'ALREADY_SUBMITTED'])
@@ -420,6 +440,14 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
   const shownRef = useRef(false)
   if (!lock) shownRef.current = true
   const q = session.questions[idx]
+  const [seatOpen, setSeatOpen] = useState(false)
+  const seat: { label: string; tone: 'ok' | 'warn' | 'bad' | 'idle' } = runtime
+    ? live
+      ? (() => { const c = cameraStatus(live); return { label: c.label === '연결됨' ? '자리 확인 중' : `카메라 ${c.label}`, tone: c.tone === 'green' ? 'ok' : c.tone === 'red' ? 'bad' : 'idle' } })()
+      : { label: '카메라 준비 중', tone: 'idle' }
+    : reporter.demo
+      ? { label: SEAT_LABEL[reporter.demo.seat], tone: reporter.demo.seat === 'present' ? 'ok' : reporter.demo.seat === 'absent' ? 'warn' : 'bad' }
+      : { label: '카메라 준비 중', tone: 'idle' }
   const remaining = useRemainingSeconds(session.endsAt)
   const timeUp = remaining === 0
 
@@ -450,14 +478,15 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
   }, [timeUp, submit])
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="space-y-4">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900 px-5 py-3 text-white">
           <div>
             <div className="text-xs text-slate-400">시험 모드</div>
             <div className="font-semibold">{session.title}</div>
           </div>
           <div className="flex items-center gap-3">
+            <SeatChip label={seat.label} tone={seat.tone} onClick={() => setSeatOpen(true)} />
             <Countdown seconds={remaining} />
             <Button variant="secondary" loading={submit.isPending} onClick={() => confirm('지금까지 선택한 답안을 제출하고 시험을 종료할까요? 답하지 않은 문항은 오답 처리됩니다.') && submit.mutate()}>
               시험 중간 종료
@@ -504,12 +533,18 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
         </Card>
         )}
 
-        {runtime ? (
-          <LiveCameraCard runtime={runtime} />
-        ) : (
-          reporter.demo && <DemoSeatCard demo={reporter.demo} log={reporter.log} />
-        )}
+        {/* 카메라 미리보기는 접힌 상태로 둔다. 재연결·재확인 안내가 필요하면 카드가 스스로 펼친다 */}
+        {runtime && <LiveCameraCard runtime={runtime} />}
+        {!runtime && reporter.demo && <DemoSeatCard demo={reporter.demo} />}
       </div>
+
+      <Modal open={seatOpen} onClose={() => setSeatOpen(false)} title="자리 확인" width="max-w-xl">
+        <div className="space-y-4 text-sm">
+          <p className="text-slate-600">카메라 영상은 내 PC에서만 처리합니다. 서버에는 아래처럼 자리 상태만 보냅니다. 자리 확인 결과는 자동 감점이나 실격에 쓰지 않습니다.</p>
+          {runtime && <LivePreview runtime={runtime} />}
+          <SentLog log={reporter.log} />
+        </div>
+      </Modal>
 
       {/* 제한 중에는 튜터를 화면에서 가리고 inert로 마우스·키보드 조작을 막는다. 대화 내용은 유지되도록 마운트는 유지한다 */}
       <div className="relative">
@@ -519,8 +554,8 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
             mode="exam"
             examSessionId={session.examSessionId}
             examQuestionId={q.examQuestionId}
-            className="h-[calc(100vh-8rem)] xl:sticky xl:top-0"
-            suggestions={['가용 영역이 무슨 뜻인가요?', '이 문제 정답이 몇 번이야?', '리전과 엣지 로케이션은 어떻게 달라요?']}
+            className="h-[calc(100vh-8rem)] lg:sticky lg:top-0"
+            suggestions={['가용 영역이 무슨 뜻인가요?', '리전과 엣지 로케이션은 어떻게 달라요?', ...(IS_MOCK ? ['이 문제 정답이 몇 번이야?'] : [])]}
           />
         </div>
         {lock && (
@@ -533,20 +568,35 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
   )
 }
 
+/** 서버로 보낸 자리 상태를 사람이 읽는 문장으로 보여 준다 (요구사항 V-2: 무엇을 보내는지 안내) */
 function SentLog({ log }: { log: VisionMessage[] }) {
+  const recent = log.slice(-8).reverse()
   return (
     <div>
-      <div className="mb-1 text-[11px] font-semibold text-slate-500">서버로 보낸 메시지 (영상 없음)</div>
-      <div className="space-y-1 font-mono text-[10px]">
-        {log.map((m, i) => (
-          <div key={i} className="truncate rounded bg-slate-50 px-2 py-1 text-slate-600">
-            {m.sentAt.slice(11, 19)} {m.source}/{m.type} state={m.state} fps={m.fps} model={m.modelVersion}
-            {m.confidence !== undefined ? ` conf=${m.confidence}` : ''}
-          </div>
-        ))}
-      </div>
+      <div className="mb-1 text-xs font-semibold text-slate-600">서버로 보낸 정보 (최근 {recent.length}건, 영상 없음)</div>
+      {recent.length ? (
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-xs">
+          {recent.map((m, i) => (
+            <li key={i} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="text-slate-700">
+                {m.type === 'state_change' ? '상태 변경' : '정기 확인'} · <b>{SEAT_LABEL[m.state]}</b>
+                <span className="ml-1 text-slate-400">({m.source === 'exam_ui' ? '시험 화면' : '자리 확인 기능'})</span>
+              </span>
+              <span className="shrink-0 font-mono text-slate-400">{clock(new Date(m.sentAt).getTime())}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-slate-400">아직 보낸 정보가 없습니다.</p>
+      )}
     </div>
   )
+}
+
+/** 자리 확인 모달 안의 카메라 미리보기 */
+function LivePreview({ runtime }: { runtime: EdgeSeatRuntime }) {
+  const s = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
+  return <CameraPreview stream={s.stream} className="h-48 w-full" label={s.phase === 'camera_error' ? '카메라 연결 끊김' : '카메라 꺼짐'} />
 }
 
 /**
@@ -555,7 +605,7 @@ function SentLog({ log }: { log: VisionMessage[] }) {
  */
 function LiveCameraCard({ runtime }: { runtime: EdgeSeatRuntime }) {
   const s = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   // 새로고침 등으로 시험 세션을 복원했을 때: 카메라를 다시 연결하고 좌석 위치를 다시 확인한다
   useEffect(() => {
     if (runtime.getSnapshot().phase === 'idle') void runtime.prepare()
@@ -586,32 +636,27 @@ function LiveCameraCard({ runtime }: { runtime: EdgeSeatRuntime }) {
   )
 }
 
-/** 시연용 가상 카메라 (목 모드·VITE_VISION_DEMO에서만). 실제 판정이 아니다 */
-function DemoSeatCard({ demo, log }: { demo: NonNullable<ReturnType<typeof useSeatReporter>['demo']>; log: VisionMessage[] }) {
+/** 시연용 가상 카메라 (목 모드·VITE_VISION_DEMO에서만). 실제 판정이 아니며, 상태를 바꾸는 시연 도구만 접어 둔다 */
+function DemoSeatCard({ demo }: { demo: NonNullable<ReturnType<typeof useSeatReporter>['demo']> }) {
   return (
-    <Card
-      title={<span className="flex items-center gap-1.5"><Video className="size-4" /> 자리 확인 — 시연용 가상 카메라</span>}
-      actions={<Badge tone={demo.seat === 'present' ? 'blue' : demo.seat === 'absent' ? 'red' : 'gray'}>{SEAT_LABEL[demo.seat]}</Badge>}
-    >
-      <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)]">
-        <div className="space-y-2">
-          <CameraPreview stream={null} className="h-32 w-full" label="가상 카메라 (시연용)" />
-          <div className="text-[11px] text-slate-500">검출 결과 시뮬레이션 (실제 판정 아님)</div>
-          <div className="grid grid-cols-3 gap-1">
-            <Button size="sm" variant={demo.seat === 'present' ? 'primary' : 'secondary'} onClick={() => demo.setSeat('present')}>착석</Button>
-            <Button size="sm" variant={demo.seat === 'absent' ? 'danger' : 'secondary'} onClick={() => demo.setSeat('absent')}>자리 비움</Button>
-            <Button size="sm" variant={demo.seat === 'camera_error' ? 'primary' : 'secondary'} onClick={() => demo.setSeat('camera_error')}>카메라 오류</Button>
-          </div>
-          <label className="flex items-center gap-2 text-xs text-slate-600">
-            <input type="checkbox" checked={demo.inferenceStalled} onChange={(e) => demo.setInferenceStalled(e.target.checked)} /> 추론 멈춤 (15초 후 추론 장애)
-          </label>
-          <label className="flex items-center gap-2 text-xs text-slate-600">
-            <input type="checkbox" checked={demo.examUiPaused} onChange={(e) => demo.setExamUiPaused(e.target.checked)} /> 시험 화면 Heartbeat 중지 (30초 후 연결 끊김)
-          </label>
+    <details className="rounded-xl border border-dashed border-violet-300 bg-violet-50/40 px-4 py-3 text-sm">
+      <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-violet-700">
+        <Video className="size-4" /> 시연 도구 · 가상 카메라 (실제 판정 아님)
+      </summary>
+      <div className="mt-3 space-y-2">
+        <div className="grid max-w-sm grid-cols-3 gap-1">
+          <Button size="sm" variant={demo.seat === 'present' ? 'primary' : 'secondary'} onClick={() => demo.setSeat('present')}>착석</Button>
+          <Button size="sm" variant={demo.seat === 'absent' ? 'danger' : 'secondary'} onClick={() => demo.setSeat('absent')}>자리 비움</Button>
+          <Button size="sm" variant={demo.seat === 'camera_error' ? 'primary' : 'secondary'} onClick={() => demo.setSeat('camera_error')}>카메라 오류</Button>
         </div>
-        <SentLog log={log} />
+        <label className="flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={demo.inferenceStalled} onChange={(e) => demo.setInferenceStalled(e.target.checked)} /> 추론 멈춤 (15초 후 추론 장애)
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={demo.examUiPaused} onChange={(e) => demo.setExamUiPaused(e.target.checked)} /> 시험 화면 Heartbeat 중지 (30초 후 연결 끊김)
+        </label>
       </div>
-    </Card>
+    </details>
   )
 }
 
@@ -654,35 +699,66 @@ function ExamResultView({ result, timedOut, onBack }: { result: ExamResult; time
           <Clock className="size-4" /> {notice}
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <Card title={`점수 ${result.score} / ${result.total}`}>
-          <div className="space-y-2">
-            {result.items.map((it, i) => (
-              <div key={it.examQuestionId} className="rounded-lg border border-slate-200 p-3 text-sm">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="font-medium">{i + 1}. {it.prompt}</span>
-                  {it.chosenChoice === it.correctChoice ? <Badge tone="green"><CheckCircle2 className="size-3" /> 정답</Badge> : <Badge tone="red">오답</Badge>}
-                </div>
-                <div className="mt-1 text-xs text-slate-500">내 답: {it.chosenChoice === null ? '미응답' : it.chosenChoice + 1}번 · 정답: {it.correctChoice + 1}번</div>
-                <div className="mt-1 text-xs text-slate-600">해설: {it.explanation}</div>
-              </div>
-            ))}
-          </div>
+      <ExamItems result={result} />
+      {result.releasedAnswers.length > 0 ? (
+        <Card title="시험 종료 후 공개된 튜터 답변" className="mt-4">
+          {result.releasedAnswers.map((r) => (
+            <div key={r.reportId} className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm last:mb-0">
+              <div className="text-xs text-emerald-700">오탐 확정된 신고</div>
+              <div className="font-medium">Q. {r.question}</div>
+              <p className="mt-1 whitespace-pre-wrap text-slate-700">{r.answer}</p>
+            </div>
+          ))}
         </Card>
-        <Card title="시험 종료 후 공개된 튜터 답변">
-          {result.releasedAnswers.length ? (
-            result.releasedAnswers.map((r) => (
-              <div key={r.reportId} className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm">
-                <div className="text-xs text-emerald-700">오탐 확정된 신고</div>
-                <div className="font-medium">Q. {r.question}</div>
-                <p className="mt-1 whitespace-pre-wrap text-slate-700">{r.answer}</p>
-              </div>
-            ))
-          ) : (
-            <p className="text-sm text-slate-500">시험 중 오탐으로 확정된 질문이 없습니다. 강사 검토가 끝나면 "이의신청·신고 내역"에서 확인할 수 있습니다.</p>
-          )}
-        </Card>
-      </div>
+      ) : (
+        <p className="mt-4 text-xs text-slate-400">시험 중 신고한 질문이 오탐으로 확정되면 여기와 "이의신청·신고 내역"에 답변이 공개됩니다.</p>
+      )}
     </>
+  )
+}
+
+/** 모의시험 문항별 결과: 기본은 틀린 문제만, 맞힌 문제는 한 줄로 접는다 */
+function ExamItems({ result }: { result: ExamResult }) {
+  const [filter, setFilter] = useState<'wrong' | 'all'>('wrong')
+  const wrong = result.items.filter((it) => it.chosenChoice !== it.correctChoice).length
+  return (
+    <Card title={`점수 ${result.score} / ${result.total}`} bodyClassName="pt-0">
+      <Tabs<'wrong' | 'all'>
+        value={filter}
+        onChange={setFilter}
+        items={[
+          { value: 'wrong', label: `틀린 문제 (${wrong})` },
+          { value: 'all', label: `전체 (${result.items.length})` },
+        ]}
+      />
+      {filter === 'wrong' && !wrong && <p className="py-6 text-center text-sm text-emerald-700">모두 맞혔습니다.</p>}
+      <ol className="mt-3 space-y-2">
+        {result.items.map((it, i) => {
+          const ok = it.chosenChoice === it.correctChoice
+          if (filter === 'wrong' && ok) return null
+          if (ok)
+            return (
+              <li key={it.examQuestionId} className="flex items-center gap-2 px-1 text-sm text-slate-500">
+                <span className="w-6 shrink-0 font-semibold text-slate-400">{i + 1}.</span>
+                <Check className="size-4 shrink-0 text-emerald-600" aria-label="정답" />
+                <span className="truncate">{it.prompt}</span>
+              </li>
+            )
+          return (
+            <li key={it.examQuestionId} className="rounded-lg border border-slate-200 p-3 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-medium">{i + 1}. {it.prompt}</span>
+                {it.chosenChoice === null ? <Badge><Minus className="size-3" /> 미응답</Badge> : <Badge tone="red"><X className="size-3" /> 오답</Badge>}
+              </div>
+              <div className="mt-2 space-y-1 text-xs">
+                {it.chosenChoice !== null && <div className="rounded-md bg-rose-50 px-2 py-1 text-rose-700">내 답: {it.chosenChoice + 1}. {it.choices[it.chosenChoice]}</div>}
+                <div className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">정답: {it.correctChoice + 1}. {it.choices[it.correctChoice]}</div>
+              </div>
+              <div className="mt-2 text-xs text-slate-600">해설: {it.explanation}</div>
+            </li>
+          )
+        })}
+      </ol>
+    </Card>
   )
 }

@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bot, Flag, Send, ShieldAlert } from 'lucide-react'
+import { Bot, Flag, Send, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { blockReportApi, tutorApi } from '@/api/endpoints'
 import type { BlockReport, TutorMessage, TutorMode, TutorResponse } from '@/api/types'
-import { Badge, Button, cn, ErrorBox, Modal, Textarea } from '@/components/ui'
+import { Badge, Button, cn, ErrorBox, InfoTip, Modal, Textarea } from '@/components/ui'
 import { ReportStatusBadge } from '@/components/status'
 import { AnswerWithCitations } from './CitationList'
 
@@ -50,11 +50,11 @@ export function TutorPanel({ courseId, mode, unitId, examSessionId, examQuestion
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Bot className="size-4 text-brand-600" /> AI 튜터
           {mode === 'exam' ? <Badge tone="red">시험 모드</Badge> : <Badge tone="blue">학습 모드</Badge>}
+          {mode === 'study' && <InfoTip label="튜터 검색 범위">완료한 단원과 지금 보는 단원의 학습 자료에서만 찾아 답합니다. 자료에 없는 내용은 "찾지 못했다"고 답합니다.</InfoTip>}
         </div>
       </div>
-      <div className="px-4 pt-2 text-[11px] text-slate-400">
-        {mode === 'exam' ? '시험 중에는 용어·개념 설명만 허용됩니다.' : '검색 범위: 완료한 단원 + 지금 보는 단원'}
-      </div>
+      {/* 시험 중 제한은 질문 전에 알아야 하므로 상시 보여 준다 */}
+      {mode === 'exam' && <div className="px-4 pt-2 text-[11px] text-rose-600">시험 중에는 용어·개념 설명만 허용됩니다.</div>}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         {!messages.length && (
@@ -155,7 +155,12 @@ function AssistantBubble({ res, question, report, onReport }: { res: TutorRespon
           ))}
         </div>
       )}
-      {res.safeMessage !== question && <p className="mt-2 text-[11px] text-amber-700">개인정보 마스킹 적용: "{res.safeMessage}"</p>}
+      {res.safeMessage !== question && (
+        <details className="mt-2 text-[11px] text-amber-700">
+          <summary className="flex cursor-pointer list-none items-center gap-1"><ShieldCheck className="size-3.5" /> 개인정보를 가리고 보냈어요</summary>
+          <p className="mt-1 text-slate-500">모델에 보낸 문장: "{res.safeMessage}"</p>
+        </details>
+      )}
       {res.status === 'not_found' && <Badge tone="amber" className="mt-2">근거 없음</Badge>}
     </div>
   )

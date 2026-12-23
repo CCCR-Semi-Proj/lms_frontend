@@ -1,19 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookMarked, CheckCircle2, ChevronLeft, Circle, FlaskConical, PenLine } from 'lucide-react'
+import { AlertTriangle, BookOpen, CheckCircle2, ChevronLeft, Circle, FlaskConical, Link2, PenLine, PlayCircle } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { learningApi } from '@/api/endpoints'
 import type { SectionKind } from '@/api/types'
 import { Badge, Button, Card, cn, ErrorBox, PageHeader, ProgressBar, Prose, Spinner } from '@/components/ui'
+import { IS_MOCK } from '@/lib/env'
+import { useAuth } from '@/stores/auth'
 import { TutorPanel } from './TutorPanel'
 import { useCourseId } from './useCourseId'
 
-const KIND: Record<SectionKind, { label: string; tone: 'blue' | 'green' | 'gray' }> = {
-  lesson: { label: '본문', tone: 'blue' },
-  lab: { label: '실습 가이드', tone: 'green' },
-  reference: { label: '참고 문서', tone: 'gray' },
+/** 섹션 종류는 제목 앞 아이콘으로 구분한다. 글자는 툴팁으로만 둔다 */
+const KIND: Record<SectionKind, { label: string; icon: typeof BookOpen; className: string }> = {
+  lesson: { label: '본문', icon: BookOpen, className: 'text-brand-600' },
+  lab: { label: '실습 가이드', icon: FlaskConical, className: 'text-emerald-600' },
+  reference: { label: '참고 문서', icon: Link2, className: 'text-slate-500' },
 }
+
+/** 데모용 질문(학습 범위 밖 질문)은 목 모드에서만 추천한다 */
+const tutorSuggestions = (unitTitle: string) => [
+  `${unitTitle}의 핵심을 요약해 줘`,
+  '보안그룹을 다 열면 어떻게 되나요?',
+  'RDS Multi-AZ는 읽기 성능을 올려 주나요?',
+  ...(IS_MOCK ? ['오늘 서울 날씨 알려줘'] : []),
+]
 
 export function LearnPage() {
   const { unitId } = useParams()
@@ -22,43 +33,71 @@ export function LearnPage() {
 
 function UnitList() {
   const courseId = useCourseId()
+  const user = useAuth((s) => s.user)!
   const units = useQuery({ queryKey: ['units', courseId], queryFn: () => learningApi.units(courseId), enabled: !!courseId })
+  // 약점 단원 표시용. 실패해도 목록은 그대로 보여 준다
+  const progress = useQuery({ queryKey: ['progress', courseId], queryFn: () => learningApi.progress(user.id, courseId), enabled: !!courseId })
   if (units.isLoading) return <Spinner />
   if (units.error) return <ErrorBox error={units.error} />
   const list = units.data ?? []
+  const weak = new Set(progress.data?.weakUnitIds ?? [])
   const done = list.filter((u) => u.completed).length
   const next = list.find((u) => !u.completed)
   return (
     <>
       <PageHeader
         title="내 학습"
-        desc={`단원 ${list.length}개 중 ${done}개 완료. 단원의 모든 섹션을 완료하면 그 단원에서 AI 문제가 출제됩니다.`}
-        actions={next && <Link to={`/learn/${next.id}`}><Button>이어서 학습하기 · {next.sortOrder}단원</Button></Link>}
+        desc={`단원 ${list.length}개 중 ${done}개 완료`}
+        info="단원의 모든 섹션을 완료하면 그 단원에서 AI 문제가 출제됩니다. 완료한 단원은 카드에서 바로 문제를 풀 수 있습니다."
+        actions={next && <Link to={`/learn/${next.id}`}><Button><PlayCircle className="size-4" /> 이어서 학습하기 · {next.sortOrder}단원</Button></Link>}
       />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.map((u) => {
           const rate = u.sectionCount ? u.completedSectionIds.length / u.sectionCount : 0
+          const state = u.completed ? STATUS.done : rate > 0 ? STATUS.doing : STATUS.todo
           return (
-            <Link key={u.id} to={`/learn/${u.id}`} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-500">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-400">{u.sortOrder}단원</span>
-                {u.completed ? <Badge tone="green">완료</Badge> : rate > 0 ? <Badge tone="blue">학습 중</Badge> : <Badge>시작 전</Badge>}
-              </div>
-              <div className="mt-1 font-semibold group-hover:text-brand-700">{u.title}</div>
-              <div className="mt-1 text-xs text-slate-500">{u.summary}</div>
-              <div className="mt-3 flex items-center gap-2">
-                <ProgressBar value={rate} tone={u.completed ? 'green' : 'brand'} />
-                <span className="w-16 shrink-0 text-right text-xs text-slate-500">
-                  {u.completedSectionIds.length}/{u.sectionCount} 섹션
-                </span>
-              </div>
-            </Link>
+            <div key={u.id} className="group flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm hover:border-brand-500">
+              <Link to={`/learn/${u.id}`} className="flex-1 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-400">{u.sortOrder}단원</span>
+                  <span className="flex items-center gap-2">
+                    {weak.has(u.id) && (
+                      <span title="약점 단원: 단원 문제 정답률이 낮습니다" className="flex items-center gap-1 text-xs font-medium text-rose-600">
+                        <AlertTriangle className="size-3.5" /> 약점
+                      </span>
+                    )}
+                    <span className={cn('flex items-center gap-1 text-xs font-medium', state.text)}>
+                      <state.icon className="size-3.5" /> {state.label}
+                    </span>
+                  </span>
+                </div>
+                <div className="mt-1 font-semibold group-hover:text-brand-700">{u.title}</div>
+                <div className="mt-1 line-clamp-2 text-xs text-slate-500">{u.summary}</div>
+                <div className="mt-3 flex items-center gap-2">
+                  <ProgressBar value={rate} tone={u.completed ? 'green' : 'brand'} />
+                  <span className="w-12 shrink-0 text-right text-xs text-slate-500">
+                    {u.completedSectionIds.length}/{u.sectionCount}
+                  </span>
+                </div>
+              </Link>
+              {u.completed && (
+                <Link to={`/quiz?unitId=${u.id}`} className="flex items-center justify-center gap-1.5 border-t border-slate-100 px-4 py-2 text-xs font-medium text-brand-700 hover:bg-brand-50">
+                  <PenLine className="size-3.5" /> 단원 문제 풀기
+                </Link>
+              )}
+            </div>
           )
         })}
       </div>
     </>
   )
 }
+
+const STATUS = {
+  done: { label: '완료', icon: CheckCircle2, text: 'text-emerald-600' },
+  doing: { label: '학습 중', icon: PlayCircle, text: 'text-brand-600' },
+  todo: { label: '시작 전', icon: Circle, text: 'text-slate-400' },
+} as const
 
 function UnitView({ unitId }: { unitId: string }) {
   const courseId = useCourseId()
@@ -84,7 +123,9 @@ function UnitView({ unitId }: { unitId: string }) {
   const isDone = u.completedSectionIds.includes(sec.id)
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_380px]">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+      {/* 목차 + 본문: 1280px 이상에서는 나란히, 그 아래에서는 목차를 본문 위에 둔다. 튜터는 lg부터 항상 옆에 있다 */}
+      <div className="grid min-w-0 content-start gap-4 xl:grid-cols-[200px_minmax(0,1fr)]">
       {/* 섹션 목차 */}
       <div className="space-y-3">
         <Link to="/learn" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700">
@@ -103,7 +144,8 @@ function UnitView({ unitId }: { unitId: string }) {
               className={cn('flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm', i === active ? 'bg-white font-medium shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white')}
             >
               {u.completedSectionIds.includes(s.id) ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" /> : <Circle className="mt-0.5 size-4 shrink-0 text-slate-300" />}
-              <span>{s.title}</span>
+              <span className="min-w-0 flex-1">{s.title}</span>
+              {s.kind !== 'lesson' && (() => { const K = KIND[s.kind]; return <K.icon aria-label={K.label} className={cn('mt-0.5 size-3.5 shrink-0', K.className)} /> })()}
             </button>
           ))}
         </nav>
@@ -121,9 +163,8 @@ function UnitView({ unitId }: { unitId: string }) {
       <Card
         title={
           <span className="flex items-center gap-2">
-            {sec.kind === 'lab' ? <FlaskConical className="size-4" /> : <BookMarked className="size-4" />}
+            {(() => { const K = KIND[sec.kind]; return <span title={K.label} aria-label={K.label}><K.icon className={cn('size-4', K.className)} /></span> })()}
             {sec.title}
-            <Badge tone={KIND[sec.kind].tone}>{KIND[sec.kind].label}</Badge>
           </span>
         }
       >
@@ -157,6 +198,7 @@ function UnitView({ unitId }: { unitId: string }) {
         </div>
         <ErrorBox error={complete.error} className="mt-2" />
       </Card>
+      </div>
 
       {/* 튜터 */}
       <TutorPanel
@@ -164,8 +206,8 @@ function UnitView({ unitId }: { unitId: string }) {
         courseId={courseId}
         mode="study"
         unitId={unitId}
-        className="h-[calc(100vh-8rem)] xl:sticky xl:top-0"
-        suggestions={[`${u.title}의 핵심을 요약해 줘`, '보안그룹을 다 열면 어떻게 되나요?', 'RDS Multi-AZ는 읽기 성능을 올려 주나요?', '오늘 서울 날씨 알려줘']}
+        className="h-[calc(100vh-8rem)] lg:sticky lg:top-0"
+        suggestions={tutorSuggestions(u.title)}
       />
     </div>
   )
