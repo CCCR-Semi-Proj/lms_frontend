@@ -156,11 +156,38 @@ function ReportCard({ r, fresh }: { r: BlockReport; fresh: boolean }) {
         {r.decision && r.status === 'pending_instructor' && (
           <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">강사 결정을 반영하는 중입니다. 잠시 뒤 다시 확인하세요.</div>
         )}
-        {r.status === 'false_positive' && r.context.mode === 'exam' && !r.releasedAt && (
-          <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">모의시험 중에는 답하지 않습니다. 시험이 끝난 뒤 해설과 함께 공개됩니다.</div>
-        )}
+        <RerunNotice r={r} />
         <ReceiptNo id={r.id} />
       </div>
     </Card>
   )
+}
+
+/**
+ * 오탐 확정 뒤 답변 재생성 상태 (lms_backend#163).
+ * 재실행 결과가 저장되면 결과와 관계없이 exceptionConsumedAt이 채워지고, 공개할 답변이 있을 때만 regenerated가 온다.
+ * 그래서 '재실행 전'과 '재실행했지만 공개할 답변 없음'을 이 두 값으로 나눈다.
+ * 근거 없음·다시 차단·작업 실패는 백엔드가 상태 값을 내려줘야 구분할 수 있다.
+ */
+export function rerunState(r: BlockReport): 'none' | 'waiting_exam' | 'running' | 'released' | 'no_answer' {
+  if (r.status !== 'false_positive' || r.decision?.action !== 'false_positive') return 'none'
+  if (r.regenerated) return 'released'
+  if (r.exceptionConsumedAt) return 'no_answer'
+  return r.context.mode === 'exam' ? 'waiting_exam' : 'running'
+}
+
+function RerunNotice({ r }: { r: BlockReport }) {
+  const state = rerunState(r)
+  if (state === 'waiting_exam')
+    return <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">모의시험 중에는 답하지 않습니다. 시험이 끝나면 답변을 다시 만들어 이곳에 공개합니다.</div>
+  if (state === 'running')
+    return <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">답변을 다시 만들고 있습니다. 잠시 뒤 다시 확인하세요.</div>
+  if (state === 'no_answer')
+    return (
+      <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+        답변을 다시 만들었지만 공개할 수 있는 답변이 나오지 않았습니다.
+        <span className="mt-1 block text-amber-700">주로 학습 자료에서 근거를 찾지 못한 경우입니다. 튜터는 완료한 단원의 자료에서만 답하므로, 관련 단원을 학습한 뒤 다시 질문해 보세요.</span>
+      </div>
+    )
+  return null
 }
