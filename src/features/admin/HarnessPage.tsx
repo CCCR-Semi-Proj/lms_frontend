@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Info } from 'lucide-react'
+import { useState } from 'react'
 import { adminApi } from '@/api/endpoints'
 import type { HarnessRule, HarnessStage } from '@/api/types'
-import { Badge, Card, cn, ErrorBox, PageHeader, Spinner, Stat, Table, Td } from '@/components/ui'
+import { Badge, Card, cn, ErrorBox, Modal, PageHeader, Spinner, Stat, Table, Td } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 
 /** 요청이 지나가는 순서대로 묶는다: 호출 전 검사 → 호출 후 검사 → 실행 제한 */
@@ -28,6 +29,7 @@ function Toggle({ checked, label, onChange }: { checked: boolean; label: string;
 
 export function HarnessPage() {
   const qc = useQueryClient()
+  const [detail, setDetail] = useState<HarnessRule | null>(null)
   const rules = useQuery({ queryKey: ['admin', 'rules'], queryFn: adminApi.rules })
   const ms = useQuery({ queryKey: ['admin', 'models'], queryFn: adminApi.modelSettings })
   const queue = useQuery({ queryKey: ['admin', 'review-queue'], queryFn: adminApi.ruleReviewQueue })
@@ -139,11 +141,19 @@ export function HarnessPage() {
                   <tr key={r.id} className={cn(!r.enabled && 'bg-slate-50 text-slate-400', r.enabled && r.confirmedFalsePositives > 0 && 'bg-amber-50/50')}>
                     <Td className="w-16"><Toggle checked={r.enabled} label={`${r.name} 사용`} onChange={(v) => upd.mutate({ id: r.id, enabled: v })} /></Td>
                     <Td className="w-full">
-                      <div className="flex flex-wrap items-baseline gap-x-2">
+                      <div className="flex flex-wrap items-center gap-x-2">
                         <span className="font-medium">{r.name}</span>
                         <span className="font-mono text-[11px] text-slate-400">{r.id}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDetail(r)}
+                          aria-label={`${r.name} 설명 보기`}
+                          title="규칙 설명 보기"
+                          className="rounded p-0.5 text-slate-300 hover:bg-slate-100 hover:text-brand-600"
+                        >
+                          <Info className="size-3.5" />
+                        </button>
                       </div>
-                      <div className="mt-0.5 max-w-xl text-xs leading-relaxed text-slate-500">{r.description}</div>
                     </Td>
                     <Td className="w-44">{thresholdCell(r)}</Td>
                     <Td className="w-14"><Count n={r.blockCount} /></Td>
@@ -162,6 +172,25 @@ export function HarnessPage() {
           )
         })}
       </div>
+
+      <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? `${detail.name}` : ''}>
+        {detail && (
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs text-slate-500">{detail.id}</span>
+              <Badge tone={STAGES.find((g) => g.stage === detail.stage)?.tone ?? 'gray'}>{STAGES.find((g) => g.stage === detail.stage)?.label}</Badge>
+              <Badge tone={detail.enabled ? 'green' : 'gray'}>{detail.enabled ? '사용 중' : '꺼짐'}</Badge>
+            </div>
+            <p className="leading-relaxed text-slate-700">{detail.description}</p>
+            <dl className="grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 text-center text-xs">
+              <div><dt className="text-slate-500">차단</dt><dd className="mt-0.5 text-lg font-semibold text-slate-800">{detail.blockCount}</dd></div>
+              <div><dt className="text-slate-500">AI 오탐</dt><dd className="mt-0.5 text-lg font-semibold text-amber-600">{detail.falsePositiveCount}</dd></div>
+              <div><dt className="text-slate-500">오탐 확정</dt><dd className="mt-0.5 text-lg font-semibold text-amber-600">{detail.confirmedFalsePositives}</dd></div>
+            </dl>
+            <p className="text-xs text-slate-400">v{detail.version} · {detail.updatedBy} · {dateTime(detail.updatedAt)}</p>
+          </div>
+        )}
+      </Modal>
     </>
   )
 }
