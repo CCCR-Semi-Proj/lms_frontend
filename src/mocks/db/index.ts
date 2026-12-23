@@ -270,7 +270,7 @@ function seed(): MockDb {
     { id: 'POST-EXAM-01', stage: 'post', name: '시험 중 정답 공개 금지', description: '모의시험 중 문항의 정답·보기 번호·문항이 묻는 용어의 정의를 답하지 않는다.', enabled: true, blockCount: 6, falsePositiveCount: 1, confirmedFalsePositives: 0, version: 1, updatedAt: ago(5000), updatedBy: 'system' },
     { id: 'LIM-STEP-01', stage: 'limit', name: '최대 실행 단계', description: '에이전트 한 요청의 그래프 단계 수 상한.', enabled: true, threshold: { label: '최대 단계', value: 8, unit: '단계' }, blockCount: 0, falsePositiveCount: 0, confirmedFalsePositives: 0, version: 1, updatedAt: ago(5000), updatedBy: 'system' },
     { id: 'LIM-TOKEN-01', stage: 'limit', name: '요청당 토큰 상한', description: '한 요청의 입력+출력 토큰 상한.', enabled: true, threshold: { label: '토큰 상한', value: 4000, unit: 'tokens' }, blockCount: 0, falsePositiveCount: 0, confirmedFalsePositives: 0, version: 1, updatedAt: ago(5000), updatedBy: 'system' },
-    { id: 'LIM-USER-01', stage: 'limit', name: '학습자별 일일 사용량', description: '학습자별 하루 토큰 사용량 상한(모델·비용 설정과 연동).', enabled: true, blockCount: 0, falsePositiveCount: 0, confirmedFalsePositives: 0, version: 1, updatedAt: ago(5000), updatedBy: 'system' },
+    { id: 'LIM-USER-01', stage: 'limit', name: '학습자별 일일 사용량', description: '학습자별 하루 토큰 사용량 상한.', enabled: true, blockCount: 0, falsePositiveCount: 0, confirmedFalsePositives: 0, version: 1, updatedAt: ago(5000), updatedBy: 'system' },
   ]
 
   const ruleVersions: HarnessRuleVersion[] = rules.map((r) => ({
