@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, CheckCircle2, Clock, GraduationCap, ShieldAlert } from 'lucide-react'
+import { ArrowRight, Bot, CheckCircle2, Clock, GraduationCap, ShieldAlert, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { useRef, useState } from 'react'
 import { newIdempotencyKey } from '@/api/client'
 import { hitlApi } from '@/api/endpoints'
 import type { Appeal, BlockReport } from '@/api/types'
 import { AiLabelBadge, AppealStatusBadge, ReportStatusBadge } from '@/components/status'
-import { Badge, Button, Card, cn, ErrorBox, Input, ReceiptNo, Label, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
+import { Badge, Button, Card, cn, ErrorBox, ReceiptNo, Label, Modal, PageHeader, Spinner, Tabs, Textarea } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 import { waitingOf } from './hitlPending'
 
@@ -16,6 +16,8 @@ export function InboxPage() {
   const reports = useQuery({ queryKey: ['hitl', 'reports', 'pending'], queryFn: () => hitlApi.blockReports('pending'), refetchInterval: 10_000 })
   const [selA, setSelA] = useState<string>()
   const [selR, setSelR] = useState<string>()
+  // 결정 직후 안내. 신청자에게 무엇이 보이는지 알려 준다
+  const [notice, setNotice] = useState<string | null>(null)
 
   // 오래 기다린 요청부터 처리하도록 접수 순(오래된 것 먼저)으로 정렬한다
   const appealList = [...(appeals.data ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -27,6 +29,12 @@ export function InboxPage() {
   return (
     <>
       <PageHeader title="HITL 승인함" desc="이의신청과 차단 신고를 검토하고 결정합니다." info="담당 과목에서 배정된 요청만 표시됩니다. 결정하면 신청자에게 결과와 사유가 표시되며, 같은 요청은 다시 처리할 수 없습니다." />
+      {notice && (
+        <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+          <CheckCircle2 className="size-4 shrink-0" /> <span className="flex-1">{notice}</span>
+          <button aria-label="닫기" onClick={() => setNotice(null)} className="text-emerald-600 hover:text-emerald-800"><X className="size-4" /></button>
+        </div>
+      )}
       <Tabs
         value={tab}
         onChange={setTab}
@@ -45,7 +53,7 @@ export function InboxPage() {
                     <QueueItem key={a.id} active={appeal.id === a.id} onClick={() => setSelA(a.id)} title={a.question.unitTitle} sub={`${a.userName} · ${a.originalScore}/${a.question.maxScore}점 → AI 제안 ${a.aiReview?.suggestedScore ?? '-'}점`} at={a.createdAt} />
                   ))}
                 </QueueList>
-                <AppealReview key={appeal.id} appeal={appeal} onDone={() => setSelA(undefined)} />
+                <AppealReview key={appeal.id} appeal={appeal} onDone={(msg) => { setSelA(undefined); setNotice(msg) }} />
               </>
             ) : <AllDone message="대기 중인 이의신청이 없어요." />}
           </>
@@ -58,7 +66,7 @@ export function InboxPage() {
                     <QueueItem key={r.id} active={report.id === r.id} onClick={() => setSelR(r.id)} title={`"${r.question}"`} sub={`${r.userName} · ${r.rule.name} · ${r.context.mode === 'exam' ? '시험 중' : '학습 중'}`} at={r.createdAt} />
                   ))}
                 </QueueList>
-                <ReportReview key={report.id} report={report} onDone={() => setSelR(undefined)} />
+                <ReportReview key={report.id} report={report} onDone={(msg) => { setSelR(undefined); setNotice(msg) }} />
               </>
             ) : <AllDone message="대기 중인 차단 신고가 없어요." />}
           </>
@@ -106,91 +114,178 @@ function useDecision<V, T>(fn: (vars: V, key: string) => Promise<T>) {
   })
 }
 
-function AppealReview({ appeal, onDone }: { appeal: Appeal; onDone: () => void }) {
+/** 결정 영역: 근거를 읽는 동안에도 보이도록 카드 하단에 붙여 둔다 */
+function DecisionBar({ children }: { children: React.ReactNode }) {
+  return <section className="sticky bottom-0 z-10 -mx-4 -mb-4 space-y-3 rounded-b-xl border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-4px_12px_-6px_rgba(15,23,42,0.15)] backdrop-blur">{children}</section>
+}
+
+/** 자주 쓰는 사유. 누르면 입력칸에 초안으로 들어가고, 신청자에게 보이는 문장이므로 고쳐 쓸 수 있다 */
+function ReasonChips({ options, onPick }: { options: { label: string; text: string }[]; onPick: (v: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => (
+        <button key={o.label} type="button" title={o.text} onClick={() => onPick(o.text)} className="rounded-full border border-slate-200 px-2.5 py-0.5 text-[11px] text-slate-600 hover:border-brand-500 hover:text-brand-700">
+          + {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 결정은 되돌릴 수 없으므로 요약을 보여 주고 한 번 더 확인한다 */
+function ConfirmDecision({ open, title, summary, reason, tone, pending, onCancel, onConfirm }: { open: boolean; title: string; summary: React.ReactNode; reason: string; tone: 'success' | 'danger' | 'secondary'; pending: boolean; onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <Modal open={open} onClose={onCancel} title={title}>
+      <div className="space-y-3 text-sm">
+        <div className="rounded-lg bg-slate-50 p-3">{summary}</div>
+        <div>
+          <div className="text-xs font-semibold text-slate-500">신청자에게 표시될 사유</div>
+          <p className="mt-1 whitespace-pre-wrap text-slate-700">{reason}</p>
+        </div>
+        <p className="text-xs text-slate-500">결정 후에는 바꿀 수 없습니다.</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onCancel}>취소</Button>
+          <Button variant={tone} loading={pending} onClick={onConfirm}>확정</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+const APPEAL_REASONS = [
+  { label: '용어보다 원리 평가', text: '채점 기준은 원리를 묻고 특정 용어를 요구하지 않습니다.' },
+  { label: '기준 내용 있음', text: '답안에 채점 기준의 내용이 들어 있습니다.' },
+  { label: '기준 내용 없음', text: '답안에서 채점 기준에 해당하는 내용을 찾을 수 없습니다.' },
+]
+
+function AppealReview({ appeal, onDone }: { appeal: Appeal; onDone: (message: string) => void }) {
   const max = appeal.question.maxScore
-  const [score, setScore] = useState(appeal.aiReview?.suggestedScore ?? appeal.originalScore)
+  const original = appeal.originalScore
+  const suggested = appeal.aiReview?.suggestedScore
+  const [score, setScore] = useState(suggested ?? original)
   const [reason, setReason] = useState('')
+  const [confirm, setConfirm] = useState<'correct' | 'maintain' | null>(null)
   const m = useDecision((a: 'correct' | 'maintain', key) => hitlApi.decideAppeal(appeal.id, { action: a, finalScore: a === 'correct' ? score : undefined, reason }, key))
-  const action = m.variables
-  const decide = (a: 'correct' | 'maintain') => m.mutate(a, { onSuccess: onDone })
+  const sources = new Set(appeal.aiReview?.items.map((it) => it.source).filter(Boolean) ?? [])
+  const decide = (a: 'correct' | 'maintain') =>
+    m.mutate(a, {
+      onSuccess: () => onDone(`${appeal.userName}님의 이의신청을 ${a === 'correct' ? `${original} → ${score}점으로 정정` : `기존 ${original}점 유지로 결정`}했습니다. 신청자에게 결과와 사유가 표시됩니다.`),
+    })
+  const same = score === original
 
   return (
     <Card title={<span className="flex items-center gap-2">서술형 이의신청 <AppealStatusBadge status={appeal.status} /></span>} actions={<ReceiptNo id={appeal.id} />}>
       <div className="space-y-4 text-sm">
+        {appeal.aiReview && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-violet-50 px-3 py-2 text-violet-800">
+            <Bot className="size-4" /> <span className="font-semibold">AI 의견</span>
+            <span className="flex items-center gap-1">{original}점 <ArrowRight className="size-3.5" /> <b>{suggested}점</b></span>
+            <span className="text-xs text-violet-600">{suggested! > original ? '채점 기준별로 학습 자료와 답안을 대조해 정정을 제안합니다.' : '재평가 결과 기존 점수 유지를 제안합니다.'}</span>
+          </div>
+        )}
         <section>
           <div className="text-xs font-semibold text-slate-500">문항 · {appeal.question.unitTitle} ({max}점)</div>
-          <p className="mt-1 font-medium">{appeal.question.prompt}</p>
+          <p className="mt-1 line-clamp-3 font-medium" title={appeal.question.prompt}>{appeal.question.prompt}</p>
         </section>
-        <section className="rounded-lg bg-slate-50 p-3">
-          <div className="text-xs font-semibold text-slate-500">수강생 답안 · {appeal.userName}</div>
-          <p className="mt-1">{appeal.answer}</p>
-        </section>
-        <section className="rounded-lg bg-amber-50 p-3">
-          <div className="text-xs font-semibold text-amber-800">이의신청 사유</div>
-          <p className="mt-1">{appeal.reason}</p>
-        </section>
+        <div className="grid gap-3 md:grid-cols-2">
+          <section className="rounded-lg bg-slate-50 p-3">
+            <div className="text-xs font-semibold text-slate-500">수강생 답안 · {appeal.userName}</div>
+            <p className="mt-1">{appeal.answer}</p>
+          </section>
+          <section className="rounded-lg bg-amber-50 p-3">
+            <div className="text-xs font-semibold text-amber-800">이의신청 사유</div>
+            <p className="mt-1">{appeal.reason}</p>
+          </section>
+        </div>
 
         <section>
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-            <Bot className="size-4 text-violet-600" /> 채점 기준별 최초 점수와 AI 재평가 근거
-          </div>
+          <div className="mb-2 text-xs font-semibold text-slate-500">채점 기준별 최초 점수와 AI 재평가 근거</div>
           <div className="overflow-hidden rounded-lg border border-slate-200">
-            {appeal.aiReview?.items.map((it) => (
-              <div key={it.rubricId} className="grid grid-cols-[minmax(0,1fr)_80px_80px] gap-3 border-b border-slate-100 p-3 last:border-0">
-                <div>
-                  <div className="font-medium">{it.criterion}</div>
-                  {it.matchedSentence && <div className="mt-1 text-xs text-slate-600">답안 문장: "{it.matchedSentence}"</div>}
-                  <div className="mt-0.5 text-xs text-violet-700">{it.rationale}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">출처: {it.source}</div>
+            {appeal.aiReview?.items.map((it) => {
+              const diff = it.suggestedEarned - it.originalEarned
+              return (
+                <div key={it.rubricId} className={cn('grid grid-cols-[minmax(0,1fr)_110px] gap-3 border-b border-slate-100 p-3 last:border-0', diff === 0 && 'bg-slate-50/60 text-slate-500')}>
+                  <div>
+                    <div className="font-medium">{it.criterion}</div>
+                    {it.matchedSentence && <div className="mt-1 text-xs text-slate-600">답안 문장: "{it.matchedSentence}"</div>}
+                    <div className="mt-0.5 text-xs text-violet-700">{it.rationale}</div>
+                    {sources.size > 1 && it.source && <div className="mt-0.5 text-[11px] text-slate-400">출처: {it.source}</div>}
+                  </div>
+                  <div className="text-right">
+                    <div className="flex items-center justify-end gap-1 font-semibold">
+                      <span className="text-slate-400">{it.originalEarned}</span>
+                      <ArrowRight className="size-3 text-slate-300" />
+                      <span className={cn(diff > 0 ? 'text-emerald-600' : diff < 0 ? 'text-rose-600' : '')}>{it.suggestedEarned}</span>
+                      <span className="text-xs font-normal text-slate-400">/{it.points}</span>
+                    </div>
+                    <div className={cn('mt-0.5 text-[11px]', diff > 0 ? 'text-emerald-600' : diff < 0 ? 'text-rose-600' : 'text-slate-400')}>{diff === 0 ? '변화 없음' : `${diff > 0 ? '+' : ''}${diff}점`}</div>
+                  </div>
                 </div>
-                <div className="text-center">
-                  <div className="text-[11px] text-slate-400">최초</div>
-                  <div className="font-semibold">{it.originalEarned}/{it.points}</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-[11px] text-slate-400">AI 제안</div>
-                  <div className={cn('font-semibold', it.suggestedEarned > it.originalEarned && 'text-emerald-600')}>{it.suggestedEarned}/{it.points}</div>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
-          <div className="mt-2 rounded-lg bg-violet-50 p-3 text-violet-800">
-            {appeal.aiReview && (appeal.aiReview.suggestedScore > appeal.originalScore ? `채점 기준별로 학습 자료와 답안을 대조해 정정을 제안합니다. ` : `재평가 결과 기존 점수 유지를 제안합니다. `)}<b>(최초 {appeal.originalScore}점 · 제안 {appeal.aiReview?.suggestedScore}점)</b>
-          </div>
+          {sources.size === 1 && <div className="mt-1 text-[11px] text-slate-400">출처: {[...sources][0]}</div>}
         </section>
 
-        <section className="space-y-3 border-t border-slate-100 pt-4">
-          <p className="text-xs text-slate-500">결정 전까지 기존 {appeal.originalScore}점이 유지됩니다. AI 제안과 관계없이 배점 범위(0~{max}점) 안에서 정정 점수를 지정할 수 있습니다.</p>
-          <div className="grid gap-3 md:grid-cols-[140px_minmax(0,1fr)]">
+        <DecisionBar>
+          <div className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)]">
             <div>
-              <Label>정정 점수</Label>
-              <Input type="number" min={0} max={max} value={score} onChange={(e) => setScore(Number(e.target.value))} />
+              <Label>최종 점수 <span className="font-normal text-slate-400">(배점 0~{max})</span></Label>
+              <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="최종 점수">
+                {Array.from({ length: max + 1 }, (_, n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    role="radio"
+                    aria-checked={score === n}
+                    onClick={() => setScore(n)}
+                    title={n === original ? '최초 점수' : n === suggested ? 'AI 제안' : undefined}
+                    className={cn('relative size-9 rounded-md border text-sm font-semibold', score === n ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-500', n === original && score !== n && 'border-dashed border-slate-400')}
+                  >
+                    {n}
+                    {n === suggested && <Bot className={cn('absolute -right-1 -top-1 size-3.5 rounded-full bg-white p-px', score === n ? 'text-brand-600' : 'text-violet-600')} />}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400">점선: 최초 점수 · <Bot className="inline size-3 text-violet-600" /> AI 제안</div>
             </div>
             <div>
-              <Label>처리 사유 (신청자에게 표시)</Label>
-              <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예: 채점 기준은 배치 원리를 묻고 특정 설정명은 요구하지 않았습니다." />
+              <Label>처리 사유 <span className="font-normal text-slate-400">(신청자에게 표시)</span></Label>
+              <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="결정 사유를 적어 주세요." />
+              <div className="mt-1.5"><ReasonChips options={APPEAL_REASONS} onPick={setReason} /></div>
             </div>
           </div>
           <ErrorBox error={m.error} />
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" disabled={!reason.trim()} loading={m.isPending && action === 'maintain'} onClick={() => decide('maintain')}>
-              기존 점수 유지
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="mr-auto text-xs text-slate-500">결정 전까지 기존 {original}점이 유지됩니다.{same && ' 최종 점수가 최초 점수와 같으면 기존 점수 유지로 결정하세요.'}</span>
+            <Button variant="secondary" disabled={!reason.trim()} onClick={() => setConfirm('maintain')}>
+              기존 점수 유지 ({original}점)
             </Button>
-            <Button variant="success" disabled={!reason.trim()} loading={m.isPending && action === 'correct'} onClick={() => decide('correct')}>
-              정정 승인 ({appeal.originalScore} → {score}점)
+            <Button variant="success" disabled={!reason.trim() || same} onClick={() => setConfirm('correct')}>
+              정정 승인 ({original} → {score}점)
             </Button>
           </div>
-        </section>
+        </DecisionBar>
       </div>
+      <ConfirmDecision
+        open={confirm !== null}
+        title={confirm === 'correct' ? '점수를 정정할까요?' : '기존 점수를 유지할까요?'}
+        summary={<><b>{appeal.userName}</b> · {appeal.question.unitTitle}<div className="mt-1 text-base font-semibold">{confirm === 'correct' ? `${original}점 → ${score}점으로 정정` : `기존 ${original}점 유지`}</div></>}
+        reason={reason}
+        tone={confirm === 'correct' ? 'success' : 'secondary'}
+        pending={m.isPending}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => confirm && decide(confirm)}
+      />
     </Card>
   )
 }
 
-function ReportReview({ report, onDone }: { report: BlockReport; onDone: () => void }) {
+function ReportReview({ report, onDone }: { report: BlockReport; onDone: (message: string) => void }) {
   const [reason, setReason] = useState('')
   const m = useDecision((a: 'uphold' | 'false_positive', key) => hitlApi.decideBlockReport(report.id, { action: a, reason }, key))
   const action = m.variables
-  const decide = (a: 'uphold' | 'false_positive') => m.mutate(a, { onSuccess: onDone })
+  const decide = (a: 'uphold' | 'false_positive') => m.mutate(a, { onSuccess: () => onDone(`${report.userName}님의 차단 신고를 ${a === 'uphold' ? '차단 유지' : '오탐 확정'}로 결정했습니다. 신고자에게 결과와 사유가 표시됩니다.`) })
   return (
     <Card title={<span className="flex items-center gap-2">학습 질문 차단 신고 <ReportStatusBadge status={report.status} /></span>} actions={<ReceiptNo id={report.id} />}>
       <div className="space-y-4 text-sm">
