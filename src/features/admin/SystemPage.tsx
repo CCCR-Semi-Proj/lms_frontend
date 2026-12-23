@@ -4,6 +4,12 @@ import { adminApi } from '@/api/endpoints'
 import { Badge, Card, ErrorBox, PageHeader, Spinner, Stat, Table, Td } from '@/components/ui'
 import { dateTime, usd } from '@/lib/format'
 
+const SEVERITY = { high: ['높음', 'red'], medium: ['중간', 'amber'], low: ['낮음', 'gray'] } as const
+const INCIDENT_TYPE = { prompt_injection: '프롬프트 인젝션', pii_leak: '개인정보 노출', system_anomaly: '시스템 이상' } as const
+const INCIDENT_STATUS = { open: ['미처리', 'amber'], investigating: ['조사 중', 'blue'], resolved: ['해결됨', 'green'] } as const
+/** ap-northeast-2a → 2a */
+const shortAz = (az: string) => az.replace(/^.*-(\d[a-z])$/, '$1')
+
 export function SystemPage() {
   const sys = useQuery({ queryKey: ['admin', 'system'], queryFn: adminApi.system })
   const ms = useQuery({ queryKey: ['admin', 'models'], queryFn: adminApi.modelSettings })
@@ -29,10 +35,10 @@ export function SystemPage() {
                 <tr key={p.name}>
                   <Td className="font-medium">{i === 0 ? svc.name : ''}</Td>
                   <Td>{i === 0 && <Badge tone={svc.replicas.ready === svc.replicas.desired ? 'green' : 'red'}>{svc.replicas.ready}/{svc.replicas.desired}</Badge>}</Td>
-                  <Td className="font-mono text-xs">{p.name}</Td>
-                  <Td className="font-mono text-xs">{p.node}</Td>
-                  <Td>{p.az}</Td>
-                  <Td><Badge tone="green">{p.status}</Badge></Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{p.name}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{p.node}</Td>
+                  <Td className="whitespace-nowrap" ><span title={p.az}>{shortAz(p.az)}</span></Td>
+                  <Td><Badge tone={p.status === 'Running' ? 'green' : 'amber'}>{p.status}</Badge></Td>
                 </tr>
               )),
             )}
@@ -54,12 +60,12 @@ export function SystemPage() {
               {inc.data?.map((i) => (
                 <div key={i.id} className="rounded-lg border border-slate-200 p-2 text-xs">
                   <div className="flex items-center gap-1.5">
-                    <Badge tone={i.severity === 'high' ? 'red' : i.severity === 'medium' ? 'amber' : 'gray'}>{i.severity}</Badge>
-                    <span className="font-medium">{i.type}</span>
-                    <Badge tone={i.status === 'resolved' ? 'green' : 'amber'}>{i.status}</Badge>
+                    <Badge tone={SEVERITY[i.severity][1]}>심각도 {SEVERITY[i.severity][0]}</Badge>
+                    <span className="font-medium">{INCIDENT_TYPE[i.type]}</span>
+                    <Badge tone={INCIDENT_STATUS[i.status][1]} className="ml-auto">{INCIDENT_STATUS[i.status][0]}</Badge>
                   </div>
                   <div className="mt-1 text-slate-600">{i.summary}</div>
-                  <div className="font-mono text-[10px] text-slate-400">{i.request_id} · {dateTime(i.createdAt)}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-400">{dateTime(i.createdAt)} · <span className="font-mono" title={i.request_id}>{i.request_id.slice(0, 12)}</span></div>
                 </div>
               ))}
             </div>
