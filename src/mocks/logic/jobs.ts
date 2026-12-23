@@ -8,20 +8,23 @@ import { runTutor } from './tutor'
 
 /** 시험 질문 오탐 확정 건: 시험이 끝났으면 답변을 재생성해 공개한다 (시험 제출 시에도 호출) */
 export function releaseExamAnswers(db: MockDb, examSessionId: string) {
-  for (const r of db.blockReports.filter((x) => x.context.examSessionId === examSessionId && x.status === 'false_positive' && !x.releasedAt)) {
+  for (const r of db.blockReports.filter((x) => x.context.examSessionId === examSessionId && x.status === 'false_positive' && !x.exceptionConsumedAt)) {
     regenerate(db, r.id, r.rule.id)
   }
 }
 
 function regenerate(db: MockDb, reportId: string, ruleId: string, requestId?: string) {
   const r = db.blockReports.find((x) => x.id === reportId)!
-  if (r.regenerated) return
+  if (r.regenerated || r.exceptionConsumedAt) return
   const learner = { id: r.userId }
   // 신고 ID에 묶인 1회용 예외: 차단했던 규칙만 건너뛰고 나머지 관문은 그대로 거친다
   const res = runTutor(db, learner, { courseId: r.courseId, message: r.question, mode: 'study' }, { exceptionRuleId: ruleId, exceptionReportId: r.id, requestId })
-  r.regenerated = { turnId: res.turnId, answer: res.answer, citations: res.citations, request_id: res.request_id, createdAt: now() }
+  // 백엔드(rerun_store)와 같게: 재실행 결과는 항상 소비 처리하고, 답변이 나온 경우(answered)에만 공개한다
   r.exceptionConsumedAt = now()
-  r.releasedAt = now()
+  if (res.status === 'answered') {
+    r.regenerated = { turnId: res.turnId, answer: res.answer, citations: res.citations, request_id: res.request_id, createdAt: now() }
+    r.releasedAt = now()
+  }
   addAudit(db, { actorName: 'guardrail-graph', actorRole: 'agent', action: 'harness.exception.applied', targetType: 'harness_rule', targetId: ruleId, approval_id: r.id, approvalType: 'block_report', thread_id: r.threadId, request_id: res.request_id, trace_id: res.trace_id, after: { scope: 'single_request', report_id: r.id, turn_id: res.turnId, status: res.status } })
 }
 
