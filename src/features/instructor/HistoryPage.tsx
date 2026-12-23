@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { hitlApi } from '@/api/endpoints'
 import { AppealStatusBadge, ReportStatusBadge } from '@/components/status'
-import { Card, Empty, Ids, PageHeader, Spinner, Table, Td } from '@/components/ui'
+import { Card, Empty, PageHeader, ReceiptNo, Spinner, Table, Td } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 import { useAuth } from '@/stores/auth'
 
@@ -38,7 +38,7 @@ export function HistoryPage() {
                 <Td>{r.who}</Td>
                 <Td className="max-w-xs">
                   <div className="truncate">{r.subject}</div>
-                  <Ids ids={{ approval_id: r.id, thread_id: r.thread }} />
+                  <ReceiptNo id={r.id} />
                 </Td>
                 <Td>
                   {r.status}

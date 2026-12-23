@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { appealApi, blockReportApi } from '@/api/endpoints'
 import type { BlockReport } from '@/api/types'
 import { AiLabelBadge, ReportStatusBadge } from '@/components/status'
-import { Badge, Card, Empty, Ids, PageHeader, Spinner, Tabs } from '@/components/ui'
+import { Badge, Card, Empty, PageHeader, ReceiptNo, Spinner, Tabs } from '@/components/ui'
 import { dateTime } from '@/lib/format'
 import { AppealStatus } from './QuizPage'
 
@@ -65,7 +65,6 @@ function ReportCard({ r }: { r: BlockReport }) {
               {r.context.mode === 'exam' ? '시험 종료 후 공개된 답변' : '다시 생성된 답변'} (이 신고 한 건에만 예외 적용)
             </div>
             <p className="whitespace-pre-wrap text-slate-700">{r.regenerated.answer}</p>
-            <Ids ids={{ request_id: r.regenerated.request_id }} />
           </div>
         )}
         {r.decision && r.status === 'pending_instructor' && (
@@ -74,7 +73,7 @@ function ReportCard({ r }: { r: BlockReport }) {
         {r.status === 'false_positive' && r.context.mode === 'exam' && !r.releasedAt && (
           <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">모의시험 중에는 답하지 않습니다. 시험이 끝난 뒤 해설과 함께 공개됩니다.</div>
         )}
-        <Ids ids={{ approval_id: r.id, thread_id: r.threadId, event_id: r.eventId }} />
+        <ReceiptNo id={r.id} />
       </div>
     </Card>
   )

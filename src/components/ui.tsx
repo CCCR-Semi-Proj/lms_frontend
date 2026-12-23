@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import { ApiError } from '@/api/client'
 import { errorMessage } from '@/lib/query'
 
 export const cn = clsx
@@ -110,7 +111,12 @@ export function Spinner({ label = '불러오는 중…' }: { label?: string }) {
 
 export function ErrorBox({ error, className }: { error: unknown; className?: string }) {
   if (!error) return null
-  return <div className={cn('rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700', className)}>{errorMessage(error)}</div>
+  return (
+    <div className={cn('rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700', className)}>
+      {errorMessage(error)}
+      {error instanceof ApiError && error.requestId && <div className="mt-0.5 font-mono text-[10px] text-rose-400">문의 시 참조 코드: {error.requestId}</div>}
+    </div>
+  )
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -139,19 +145,9 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
   )
 }
 
-/** 추적 식별자 표시 (request_id, thread_id, approval_id …) */
-export function Ids({ ids }: { ids: Record<string, string | undefined> }) {
-  const entries = Object.entries(ids).filter(([, v]) => v)
-  if (!entries.length) return null
-  return (
-    <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-400">
-      {entries.map(([k, v]) => (
-        <span key={k} title={v}>
-          {k}=<span className="text-slate-500">{v}</span>
-        </span>
-      ))}
-    </div>
-  )
+/** 사용자가 문의할 때 말하는 접수번호. 내부 추적 ID(thread_id 등)는 사용자 화면에 두지 않는다 */
+export function ReceiptNo({ id, className }: { id: string; className?: string }) {
+  return <span className={cn('font-mono text-[11px] text-slate-400', className)}>접수번호 {id}</span>
 }
 
 export function ProgressBar({ value, tone = 'brand' }: { value: number; tone?: 'brand' | 'green' | 'amber' | 'red' }) {
