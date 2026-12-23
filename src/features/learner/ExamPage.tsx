@@ -264,7 +264,10 @@ function ExamHistoryRow({ exam, onOpen }: { exam: ExamSummary; onOpen: (examSess
             <span className="truncate text-sm font-medium">{dateTime(exam.startedAt)}</span>
             {exam.status === 'expired' && <Badge tone="amber">시간 초과</Badge>}
           </span>
-          <span className="shrink-0 text-sm font-semibold">{exam.score} / {exam.total}</span>
+          <span className="shrink-0 text-right">
+            <span className="text-sm font-semibold">{exam.score} / {exam.total}</span>
+            {exam.total - exam.score > 0 && <span className="ml-2 text-xs text-rose-600">틀린 문항 {exam.total - exam.score}</span>}
+          </span>
         </div>
         <div className="mt-1 text-xs text-slate-400">
           {exam.title} · {exam.status === 'expired' ? '제출 없이 종료' : `제출 ${dateTime(exam.submittedAt ?? exam.endsAt)}`}

@@ -312,7 +312,7 @@ function ReportReview({ report, onDone }: { report: BlockReport; onDone: (messag
         <section className="rounded-lg bg-slate-50 p-3">
           <div className="text-xs font-semibold text-slate-500">신고 질문 · {report.userName}</div>
           <p className="mt-1 text-base font-medium">"{report.question}"</p>
-          <div className="mt-2 text-xs text-slate-600">신고 사유: {report.reporterReason}</div>
+          <ClampText className="mt-2 text-xs text-slate-600" label="신고 사유">{report.reporterReason}</ClampText>
         </section>
         <section className="grid gap-3 md:grid-cols-2">
           <div className="rounded-lg border border-slate-200 p-3">
@@ -386,3 +386,15 @@ function ReportReview({ report, onDone }: { report: BlockReport; onDone: (messag
 
 /** AI 분류는 강사 결정(초록·빨강 버튼)과 헷갈리지 않도록 보라 계열 글자로만 보여 준다 */
 const AI_LABEL = { violation: '위반으로 봄', false_positive: '오탐으로 봄', undecided: '판단 보류' } as const
+
+/** 긴 글은 두 줄로 자르고 '더 보기'로 펼친다. 짧으면 그대로 둔다 */
+function ClampText({ label, children, className }: { label: string; children: string; className?: string }) {
+  const [open, setOpen] = useState(false)
+  const long = children.length > 120
+  return (
+    <div className={className}>
+      <span className={cn(!open && long && 'line-clamp-2')}>{label}: {children}</span>
+      {long && <button type="button" onClick={() => setOpen((v) => !v)} className="mt-0.5 text-[11px] font-medium text-brand-700">{open ? '접기' : '더 보기'}</button>}
+    </div>
+  )
+}
