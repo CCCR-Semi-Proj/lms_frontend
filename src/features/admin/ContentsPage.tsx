@@ -72,6 +72,7 @@ export function ContentsPage() {
                         <span className="text-sm font-medium text-slate-800">{u.sortOrder}. {u.title}</span>
                         <span className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
                           섹션 {u.sectionCount} · 문서 {u.docCount}
+                          {!u.isActive && <Badge tone="gray">비활성</Badge>}
                           {failed > 0 && <Badge tone="red">실패 {failed}</Badge>}
                           {processing > 0 && <Badge tone="blue">처리 중 {processing}</Badge>}
                         </span>
@@ -118,11 +119,16 @@ function UnitHeader({ unit }: { unit: AdminUnit }) {
     mutationFn: (body: { title?: string; summary?: string }) => adminApi.updateUnit(unit.id, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'units'] }),
   })
+  const deactivate = useMutation({
+    mutationFn: () => adminApi.deactivateUnit(unit.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'units'] }),
+  })
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
         <span>{unit.courseId} · {unit.sortOrder}단원</span>
         <span className="font-mono">{unit.id}</span>
+        <Badge tone={unit.isActive ? 'green' : 'gray'}>{unit.isActive ? '활성' : '비활성'}</Badge>
       </div>
       <input
         key={`t-${unit.id}-${unit.title}`}
@@ -138,6 +144,10 @@ function UnitHeader({ unit }: { unit: AdminUnit }) {
         className="w-full rounded border border-transparent px-1 py-0.5 text-sm text-slate-600 hover:border-slate-200 focus:border-brand-500 focus:outline-none"
       />
       <ErrorBox error={edit.error} className="mt-2" />
+      <ErrorBox error={deactivate.error} className="mt-2" />
+      {unit.isActive && <Button size="sm" variant="secondary" className="mt-3" loading={deactivate.isPending} onClick={() => {
+        if (window.confirm('이 단원을 비활성화할까요? 학습과 새 출제에서 제외되지만 기존 이력과 진행 중인 시험은 유지됩니다.')) deactivate.mutate()
+      }}>단원 삭제</Button>}
     </Card>
   )
 }

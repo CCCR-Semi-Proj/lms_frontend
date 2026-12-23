@@ -82,6 +82,7 @@ export const adminApi = {
   createUnit: (body: T.CreateUnitRequest) => api.post<T.AdminUnit>('/admin/units', body),
   updateUnit: (id: string, body: Partial<Pick<T.AdminUnit, 'title' | 'summary'>>) =>
     api.patch<T.AdminUnit>(`/admin/units/${id}`, body),
+  deactivateUnit: (id: string) => api.delete<void>(`/admin/units/${encodeURIComponent(id)}`),
   unitSections: (unitId: string) => api.get<T.AdminSection[]>(`/admin/units/${unitId}/sections`),
   importSections: (unitId: string, body: T.ImportSectionsRequest) =>
     api.post<T.ImportSectionsResult>(`/admin/units/${unitId}/sections:import`, body),

@@ -111,7 +111,7 @@ export const adminHandlers = [
   route('get', '/admin/units', [...ADMIN], ({ db }) =>
     UNITS.map<AdminUnit>((u) => {
       const o = db.units.find((x) => x.id === u.id)
-      return { id: u.id, courseId: u.courseId, sortOrder: u.sortOrder, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length, questionCount: QUESTION_BANK.filter((q) => q.unitId === u.id && q.isActive).length }
+      return { id: u.id, courseId: u.courseId, sortOrder: u.sortOrder, title: o?.title ?? u.title, summary: o?.summary ?? u.summary, sectionCount: u.sections.length, docCount: db.contents.filter((c) => c.unitId === u.id).length, questionCount: QUESTION_BANK.filter((q) => q.unitId === u.id && q.isActive).length, isActive: u.isActive !== false }
     }),
   ),
 
@@ -128,7 +128,16 @@ export const adminHandlers = [
     UNITS.push(unit)
     UNITS.sort((a, b) => a.courseId.localeCompare(b.courseId) || a.sortOrder - b.sortOrder)
     addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.create', targetId: unit.id, request_id: requestId, after: { title: unit.title, courseId: unit.courseId, sortOrder: unit.sortOrder } })
-    return { id: unit.id, courseId: unit.courseId, sortOrder: unit.sortOrder, title: unit.title, summary: unit.summary, sectionCount: 0, docCount: 0, questionCount: 0 } satisfies AdminUnit
+    return { id: unit.id, courseId: unit.courseId, sortOrder: unit.sortOrder, title: unit.title, summary: unit.summary, sectionCount: 0, docCount: 0, questionCount: 0, isActive: true } satisfies AdminUnit
+  }),
+
+  route('delete', '/admin/units/:id', [...ADMIN], ({ db, user, params, requestId }) => {
+    const unit = UNITS.find((u) => u.id === params.id) ?? fail(404, 'NOT_FOUND', '단원이 없습니다.')
+    if (unit.isActive !== false) {
+      unit.isActive = false
+      addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.deactivate', targetType: 'unit', targetId: unit.id, request_id: requestId, before: { isActive: true }, after: { isActive: false } })
+    }
+    return new Response(null, { status: 204 })
   }),
 
   route('get', '/admin/units/:id/questions', [...ADMIN], ({ params }) => {
@@ -215,7 +224,10 @@ export const adminHandlers = [
     if (!o) db.units.push((o = { id: u.id, title: u.title, summary: u.summary }))
     Object.assign(o, req)
     addAudit(db, { actorUserId: user.id, actorName: user.name, actorRole: user.role, action: 'unit.update', targetId: u.id, request_id: requestId, before, after: req })
-    return { ...o, courseId: u.courseId, sortOrder: u.sortOrder, sectionCount: u.sections.length, docCount: 0 }
+    return { ...o, courseId: u.courseId, sortOrder: u.sortOrder, sectionCount: u.sections.length,
+      docCount: db.contents.filter((c) => c.unitId === u.id).length,
+      questionCount: QUESTION_BANK.filter((q) => q.unitId === u.id && q.isActive).length,
+      isActive: u.isActive !== false } satisfies AdminUnit
   }),
 
   route('get', '/admin/contents', [...ADMIN], ({ db }) => {

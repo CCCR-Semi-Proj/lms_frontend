@@ -106,6 +106,7 @@ export interface AdminUnit {
   sectionCount: number
   docCount: number
   questionCount: number
+  isActive: boolean
 }
 
 export interface AdminQuestion {
