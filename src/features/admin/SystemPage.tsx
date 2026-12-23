@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, ExternalLink, TriangleAlert } from 'lucide-react'
 import { adminApi } from '@/api/endpoints'
 import type { SecurityIncident, SystemStatus } from '@/api/types'
-import { Badge, Card, cn, ErrorBox, PageHeader, ProgressBar, Spinner, Stat, Table, Td } from '@/components/ui'
+import { Badge, Card, cn, ErrorBox, PageHeader, ProgressBar, Spinner, Stat } from '@/components/ui'
 import { dateTime, usd } from '@/lib/format'
 
 const SEVERITY = { high: ['높음', 'red'], medium: ['중간', 'amber'], low: ['낮음', 'gray'] } as const
@@ -14,17 +14,8 @@ const shortAz = (az: string) => az.replace(/^.*-(\d[a-z])$/, '$1')
 
 type Service = SystemStatus['services'][number]
 
-/** 서비스의 파드를 AZ별로 센다. 실행 중이 아닌 파드는 따로 표시하려고 상태도 함께 센다 */
-function byAz(svc: Service) {
-  const m = new Map<string, { ok: number; bad: number }>()
-  for (const p of svc.pods) {
-    const e = m.get(p.az) ?? { ok: 0, bad: 0 }
-    if (p.status === 'Running') e.ok++
-    else e.bad++
-    m.set(p.az, e)
-  }
-  return [...m.entries()].sort(([a], [b]) => a.localeCompare(b))
-}
+/** 서비스 이름을 사람이 읽는 이름으로. 모르는 서비스는 원래 이름을 쓴다 */
+const SERVICE_LABEL: Record<string, string> = { web: '웹 화면', api: 'API 서버', 'mcp-learning': 'MCP 학습 도구', litellm: 'LLM 게이트웨이' }
 
 export function SystemPage() {
   const sys = useQuery({ queryKey: ['admin', 'system'], queryFn: adminApi.system })
@@ -86,67 +77,73 @@ export function SystemPage() {
         />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-4">
-          <Card title="서비스 배치" bodyClassName="p-0">
-            <Table head={['서비스', 'Ready', '배치 (AZ별 파드)', '']}>
-              {s.services.map((svc) => (
-                <tr key={svc.name}>
-                  <Td className="whitespace-nowrap font-medium">{svc.name}</Td>
-                  <Td><Badge tone={svc.replicas.ready === svc.replicas.desired ? 'green' : 'red'}>{svc.replicas.ready}/{svc.replicas.desired}</Badge></Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1.5">
-                      {byAz(svc).map(([az, c]) => (
-                        <span key={az} title={az} className={cn('rounded-md px-2 py-0.5 text-xs ring-1 ring-inset', c.bad ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-slate-50 text-slate-700 ring-slate-200')}>
-                          <span className="font-semibold">{shortAz(az)}</span> × {c.ok + c.bad}{c.bad ? ` (이상 ${c.bad})` : ''}
-                        </span>
-                      ))}
-                    </div>
-                  </Td>
-                  <Td className="whitespace-nowrap">{svc.replicas.desired === 1 && <Badge tone="amber">단일 파드 · 단일 장애 지점</Badge>}</Td>
-                </tr>
-              ))}
-            </Table>
-            <details className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-              <summary className="cursor-pointer select-none font-medium text-slate-600 hover:text-slate-800">파드 상세 ({pods.length}개)</summary>
-              <div className="-mx-4 mt-2">
-                <Table head={['서비스', '파드', '노드', 'AZ', '상태']}>
-                  {s.services.flatMap((svc) =>
-                    svc.pods.map((p) => (
-                      <tr key={p.name}>
-                        <Td className="font-medium">{svc.name}</Td>
-                        <Td className="whitespace-nowrap font-mono text-xs">{p.name}</Td>
-                        <Td className="whitespace-nowrap font-mono text-xs">{p.node}</Td>
-                        <Td className="whitespace-nowrap"><span title={p.az}>{shortAz(p.az)}</span></Td>
-                        <Td><Badge tone={p.status === 'Running' ? 'green' : 'amber'}>{p.status}</Badge></Td>
-                      </tr>
-                    )),
-                  )}
-                </Table>
-              </div>
-            </details>
-          </Card>
-        </div>
+      <h2 className="mb-2 mt-6 text-sm font-semibold text-slate-700">서비스</h2>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {s.services.map((svc) => (
+          <ServiceCard key={svc.name} svc={svc} />
+        ))}
+      </div>
 
-        <div className="space-y-4">
-          <Card title="모니터링 바로가기">
-            <div className="space-y-2">
-              {s.links.map((l) => (
-                <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-brand-500 hover:bg-slate-50">
-                  {l.label} <ExternalLink className="size-3.5 text-slate-400" />
-                </a>
-              ))}
-            </div>
-          </Card>
-          <Card title={<span className="flex items-center gap-2">보안 위반·시스템 이상 {openIncidents > 0 && <Badge tone="amber">미해결 {openIncidents}</Badge>}</span>}>
-            <div className="space-y-2">
-              {incidents.map((i) => <Incident key={i.id} i={i} />)}
-              {!incidents.length && <p className="text-xs text-slate-400">기록된 이상이 없습니다.</p>}
-            </div>
-          </Card>
-        </div>
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <Card title="모니터링 바로가기">
+          <div className="space-y-2">
+            {s.links.map((l) => (
+              <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-brand-500 hover:bg-slate-50">
+                {l.label} <ExternalLink className="size-3.5 text-slate-400" />
+              </a>
+            ))}
+          </div>
+        </Card>
+        <Card title={<span className="flex items-center gap-2">보안 위반·시스템 이상 {openIncidents > 0 && <Badge tone="amber">미해결 {openIncidents}</Badge>}</span>}>
+          <div className="space-y-2">
+            {incidents.map((i) => <Incident key={i.id} i={i} />)}
+            {!incidents.length && <p className="text-xs text-slate-400">기록된 이상이 없습니다.</p>}
+          </div>
+        </Card>
       </div>
     </>
+  )
+}
+
+/** 서비스 하나의 상태: 준비된 파드 수, 파드별 상태·AZ·노드, 단일 장애 지점 여부 */
+function ServiceCard({ svc }: { svc: Service }) {
+  const ok = svc.replicas.ready === svc.replicas.desired && svc.pods.every((p) => p.status === 'Running')
+  const single = svc.replicas.desired === 1
+  return (
+    <section className={cn('flex flex-col rounded-xl border bg-white p-4 shadow-sm', ok ? 'border-slate-200' : 'border-rose-300 bg-rose-50/30')}>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="font-semibold text-slate-900">{svc.name}</div>
+          <div className="text-[11px] text-slate-400">{SERVICE_LABEL[svc.name] ?? ''}</div>
+        </div>
+        <div className="text-right">
+          <div className={cn('text-2xl font-bold leading-none', ok ? 'text-emerald-600' : 'text-rose-600')}>{svc.replicas.ready}<span className="text-base font-semibold text-slate-400">/{svc.replicas.desired}</span></div>
+          <div className="mt-1 text-[11px] text-slate-400">준비된 파드</div>
+        </div>
+      </div>
+
+      <ul className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+        {svc.pods.map((p) => (
+          <li key={p.name} className="text-xs">
+            <div className="flex items-center gap-1.5">
+              <span className={cn('size-2 shrink-0 rounded-full', p.status === 'Running' ? 'bg-emerald-500' : 'bg-rose-500')} />
+              <span className="min-w-0 truncate font-mono text-slate-700" title={p.name}>{p.name}</span>
+              <Badge tone={p.status === 'Running' ? 'green' : 'amber'} className="ml-auto">{p.status}</Badge>
+            </div>
+            <div className="ml-3.5 mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+              <span className="rounded bg-slate-100 px-1.5 py-px font-semibold text-slate-600" title={p.az}>{shortAz(p.az)}</span>
+              <span className="truncate font-mono">{p.node}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {single && (
+        <div className="mt-auto pt-3">
+          <Badge tone="amber">단일 파드 · 단일 장애 지점</Badge>
+        </div>
+      )}
+    </section>
   )
 }
 
