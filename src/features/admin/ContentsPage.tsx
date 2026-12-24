@@ -127,7 +127,7 @@ function UnitHeader({ unit }: { unit: AdminUnit }) {
     <Card>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
         <span>{unit.courseId} · {unit.sortOrder}단원</span>
-        <span className="">{unit.id}</span>
+        <span className="font-mono">{unit.id}</span>
         <Badge tone={unit.isActive ? 'green' : 'gray'}>{unit.isActive ? '활성' : '비활성'}</Badge>
       </div>
       <input
@@ -256,7 +256,7 @@ function SectionsTab({ unit }: { unit: AdminUnit }) {
             {sections.data.map((s) => (
               <tr key={s.id} onClick={() => setPreview(preview === s.id ? '' : s.id)} className={cn('cursor-pointer hover:bg-slate-50', preview === s.id && 'bg-brand-50')}>
                 <Td>{s.sortOrder}</Td>
-                <Td className="text-xs text-slate-500">{s.key}</Td>
+                <Td className="font-mono text-xs text-slate-500">{s.key}</Td>
                 <Td className="font-medium">{s.title}</Td>
                 <Td><Badge>{KIND[s.kind] ?? s.kind}</Badge></Td>
                 <Td className="text-xs text-slate-500">{s.body.length.toLocaleString()}자</Td>
@@ -319,7 +319,7 @@ function QuestionsTab({ unit }: { unit: AdminUnit }) {
           {questions.data.map((question) => (
             <li key={question.id} className="flex items-start gap-3 px-4 py-3 hover:bg-slate-50">
               <button type="button" onClick={() => setSelectedQuestion(question.id)} className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-brand-500" aria-label={`${question.prompt} 상세 보기`}>
-                <span className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="">{question.id}</span><Badge>{question.questionType === 'mcq' ? '객관식' : '서술형'}</Badge><Badge tone={question.isActive ? 'green' : 'gray'}>{question.isActive ? '활성' : '비활성'}</Badge><span>{question.difficulty ?? '난이도 미설정'} · {question.maxScore}점</span></span>
+                <span className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-mono">{question.id}</span><Badge>{question.questionType === 'mcq' ? '객관식' : '서술형'}</Badge><Badge tone={question.isActive ? 'green' : 'gray'}>{question.isActive ? '활성' : '비활성'}</Badge><span>{question.difficulty ?? '난이도 미설정'} · {question.maxScore}점</span></span>
                 <span className="mt-2 block line-clamp-2 text-sm font-medium text-slate-800">{question.prompt}</span>
               </button>
               {question.isActive && <Button size="sm" variant="secondary" disabled={deactivate.isPending} onClick={() => {
@@ -356,7 +356,7 @@ function QuestionDetail({ unitId, questionId, onClose }: { unitId: string; quest
         {detail.isLoading && <Spinner />}
         <ErrorBox error={detail.error} />
         {q && <>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="">{q.id}</span><Badge>{q.questionType === 'mcq' ? '객관식' : '서술형'}</Badge><Badge tone={q.isActive ? 'green' : 'gray'}>{q.isActive ? '활성' : '비활성'}</Badge><span>{q.difficulty ?? '난이도 미설정'} · {q.maxScore}점</span></div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-mono">{q.id}</span><Badge>{q.questionType === 'mcq' ? '객관식' : '서술형'}</Badge><Badge tone={q.isActive ? 'green' : 'gray'}>{q.isActive ? '활성' : '비활성'}</Badge><span>{q.difficulty ?? '난이도 미설정'} · {q.maxScore}점</span></div>
           <div><h4 className="mb-2 text-xs font-semibold text-slate-500">문제</h4><p className="whitespace-pre-wrap text-sm leading-6 text-slate-900">{q.prompt}</p></div>
           {q.questionType === 'mcq' && <div><h4 className="mb-2 text-xs font-semibold text-slate-500">보기와 정답</h4><ol className="space-y-2">{q.choices?.map((choice, index) => <li key={index} className={cn('flex gap-3 rounded-lg border px-3 py-2 text-sm', index === q.correctChoice ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700')}><span className="font-semibold">{index + 1}.</span><span className="flex-1 whitespace-pre-wrap">{choice}</span>{index === q.correctChoice && <Badge tone="green">정답</Badge>}</li>)}</ol></div>}
           {q.questionType === 'essay' && <div><h4 className="mb-2 text-xs font-semibold text-slate-500">채점 기준</h4>{q.rubric?.length ? <div className="space-y-2">{q.rubric.map((value, index) => {
@@ -416,7 +416,7 @@ function DocsTab({ unit, docs, loading, onRefresh }: { unit: AdminUnit; docs: Co
               <tr key={`${d.docId}-${d.version}`} className={cn(d.status === 'failed' && 'bg-rose-50/50')}>
                 <Td>
                   <div className="font-medium">{d.title}</div>
-                  <div className="text-[11px] text-slate-400" title={d.s3Key}>{d.s3Key.split('/').slice(-2).join('/')}</div>
+                  <div className="font-mono text-[11px] text-slate-400" title={d.s3Key}>{d.s3Key.split('/').slice(-2).join('/')}</div>
                   {d.error && (
                     <details className="mt-1 text-xs text-rose-600">
                       <summary className="cursor-pointer select-none font-medium">처리 실패 · 오류 보기</summary>

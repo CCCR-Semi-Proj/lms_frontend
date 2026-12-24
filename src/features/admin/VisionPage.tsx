@@ -79,13 +79,13 @@ export function VisionPage() {
                       {x.state === 'active' ? (
                         // 정상일 때는 한 줄 요약. 문제가 있는 카드만 자세한 수치를 펼쳐 보여 준다
                         <div className="mt-1.5 text-[11px] text-slate-500">
-                          {secondsAgo(x.lastHeartbeatAt)} 수신 · <span className="">{model}</span> · {x.fps}fps
+                          {secondsAgo(x.lastHeartbeatAt)} 수신 · <span className="font-mono">{model}</span> · {x.fps}fps
                         </div>
                       ) : (
                         <div className="mt-2 grid grid-cols-2 gap-x-2 text-[11px] text-slate-600">
                           <span>마지막 수신</span><span className="text-right font-medium">{secondsAgo(x.lastHeartbeatAt)}</span>
                           <span>마지막 추론</span><span className="text-right font-medium">{secondsAgo(x.lastInferenceAt)}</span>
-                          <span>모델 · FPS</span><span className="text-right ">{model} · {x.fps}</span>
+                          <span>모델 · FPS</span><span className="text-right font-mono">{model} · {x.fps}</span>
                         </div>
                       )}
                     </div>

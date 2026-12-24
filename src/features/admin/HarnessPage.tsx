@@ -143,7 +143,7 @@ export function HarnessPage() {
                     <Td className="w-full">
                       <div className="flex flex-wrap items-center gap-x-2">
                         <span className="font-medium">{r.name}</span>
-                        <span className="text-[11px] text-slate-400">{r.id}</span>
+                        <span className="font-mono text-[11px] text-slate-400">{r.id}</span>
                         <button
                           type="button"
                           onClick={() => setDetail(r)}
@@ -177,7 +177,7 @@ export function HarnessPage() {
         {detail && (
           <div className="space-y-4 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-500">{detail.id}</span>
+              <span className="font-mono text-xs text-slate-500">{detail.id}</span>
               <Badge tone={STAGES.find((g) => g.stage === detail.stage)?.tone ?? 'gray'}>{STAGES.find((g) => g.stage === detail.stage)?.label}</Badge>
               <Badge tone={detail.enabled ? 'green' : 'gray'}>{detail.enabled ? '사용 중' : '꺼짐'}</Badge>
             </div>
