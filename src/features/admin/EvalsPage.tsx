@@ -91,7 +91,7 @@ export function EvalsPage() {
                         <Badge>기록 {t.eventCount}건</Badge>
                       </span>
                     </div>
-                    <div className="truncate font-mono text-[10px] text-slate-400" title={t.request_id}>{t.request_id}</div>
+                    <div className="truncate text-[10px] text-slate-400" title={t.request_id}>{t.request_id}</div>
                   </button>
                 </li>
               ))}
@@ -103,7 +103,7 @@ export function EvalsPage() {
         <Card title="요청 하나의 트레이스">
           {trace.data ? (
             <>
-              <div className="mb-3 flex flex-wrap gap-x-3 font-mono text-[11px] text-slate-500">
+              <div className="mb-3 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
                 <span>request_id={trace.data.request_id}</span>
                 <span>trace_id={trace.data.trace_id.slice(0, 16)}</span>
               </div>
@@ -112,7 +112,7 @@ export function EvalsPage() {
                   <tr key={i}>
                     <Td className="whitespace-nowrap text-xs">{dateTime(e.createdAt)}</Td>
                     <Td className="whitespace-nowrap">{KIND_LABEL[e.kind]}</Td>
-                    <Td className="min-w-0 break-all font-mono text-xs">{e.name}</Td>
+                    <Td className="min-w-0 break-all text-xs">{e.name}</Td>
                     <Td>{e.status ? <Badge tone={e.status === 'blocked' ? 'red' : 'gray'} className="whitespace-nowrap">{e.status}</Badge> : '-'}</Td>
                     <Td className="whitespace-nowrap">{e.durationMs === null ? '-' : `${e.durationMs}ms`}</Td>
                   </tr>

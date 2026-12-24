@@ -111,10 +111,10 @@ function AuditRow({ a }: { a: AuditLog }) {
       </Td>
       <Td>
         <div className={cn('font-medium', denied && 'text-rose-700')}>{known ? known[0] : a.action}</div>
-        <div className="font-mono text-[11px] text-slate-400">{known ? a.action : ''}</div>
+        <div className="text-[11px] text-slate-400">{known ? a.action : ''}</div>
         {(a.targetType || a.targetId) && (
           <div className="mt-0.5 text-xs text-slate-500">
-            {a.targetType} {a.targetId && <span className="font-mono">{a.targetId}</span>}
+            {a.targetType} {a.targetId && <span className="">{a.targetId}</span>}
           </div>
         )}
       </Td>
