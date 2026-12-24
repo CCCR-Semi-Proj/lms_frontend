@@ -58,7 +58,7 @@ export function ModelsPage() {
         <Table head={['모델', '제공자', '입력', '출력']}>
           {s.availableModels.map((m) => (
             <tr key={m.id}>
-              <Td className="text-xs">{m.id}</Td>
+              <Td className="font-mono text-xs">{m.id}</Td>
               <Td><Badge tone={m.provider === 'bedrock' ? 'amber' : 'gray'}>{m.provider}</Badge></Td>
               <Td>${m.inputPer1k}</Td>
               <Td>${m.outputPer1k}</Td>

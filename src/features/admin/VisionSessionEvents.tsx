@@ -140,7 +140,7 @@ export function VisionSessionEvents({ board }: { board: VisionBoard }) {
                 </li>
               ))}
             </ol>
-            <p className="text-[11px] text-slate-400">최근 이벤트 {open.events.length}건만 보여 줍니다. 응시 세션 <span className="">{open.id}</span></p>
+            <p className="text-[11px] text-slate-400">최근 이벤트 {open.events.length}건만 보여 줍니다. 응시 세션 <span className="font-mono">{open.id}</span></p>
           </div>
         )}
       </Modal>

@@ -124,9 +124,9 @@ function ServiceCard({ svc }: { svc: Service }) {
         {svc.pods.map((p) => (
           <li key={p.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
             <span className={cn('size-2 shrink-0 rounded-full', p.status === 'Running' ? 'bg-emerald-500' : 'bg-rose-500')} />
-            <span className="min-w-0 flex-1 truncate text-sm text-slate-800" title={p.name}>{p.name}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-sm text-slate-800" title={p.name}>{p.name}</span>
             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600" title={p.az}>{shortAz(p.az)}</span>
-            <span className="text-slate-400">{p.node}</span>
+            <span className="font-mono text-slate-400">{p.node}</span>
             <Badge tone={p.status === 'Running' ? 'green' : 'amber'}>{p.status}</Badge>
           </li>
         ))}
@@ -168,10 +168,10 @@ function IncidentList({ incidents }: { incidents: SecurityIncident[] }) {
             </div>
             <p className="text-slate-700">{open.summary}</p>
             <dl className="grid grid-cols-[100px_minmax(0,1fr)] gap-y-1 rounded-lg bg-slate-50 p-3 text-xs">
-              <dt className="text-slate-500">request_id</dt><dd className="break-all ">{open.request_id}</dd>
-              {open.eventId && (<><dt className="text-slate-500">event_id</dt><dd className="break-all ">{open.eventId}</dd></>)}
-              {open.userId && (<><dt className="text-slate-500">user_id</dt><dd className="break-all ">{open.userId}</dd></>)}
-              <dt className="text-slate-500">incident</dt><dd className="break-all ">{open.id}</dd>
+              <dt className="text-slate-500">request_id</dt><dd className="break-all font-mono">{open.request_id}</dd>
+              {open.eventId && (<><dt className="text-slate-500">event_id</dt><dd className="break-all font-mono">{open.eventId}</dd></>)}
+              {open.userId && (<><dt className="text-slate-500">user_id</dt><dd className="break-all font-mono">{open.userId}</dd></>)}
+              <dt className="text-slate-500">incident</dt><dd className="break-all font-mono">{open.id}</dd>
             </dl>
             <p className="text-[11px] text-slate-400">request_id로 모델 비교·트레이스 화면과 감사 로그에서 같은 요청을 찾을 수 있습니다.</p>
           </div>

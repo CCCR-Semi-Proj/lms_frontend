@@ -166,9 +166,9 @@ export function UsersPage() {
               <div key={p.role} className="rounded-lg border border-slate-200 p-3">
                 <div className="font-semibold">{ROLE[p.role]}</div>
                 <div className="mt-2 text-xs font-semibold text-slate-500">API</div>
-                <ul className="text-[11px] text-slate-600">{p.apis.map((a) => <li key={a}>{a}</li>)}</ul>
+                <ul className="font-mono text-[11px] text-slate-600">{p.apis.map((a) => <li key={a}>{a}</li>)}</ul>
                 <div className="mt-2 text-xs font-semibold text-slate-500">MCP 도구</div>
-                <ul className="text-[11px] text-slate-600">{p.mcpTools.map((a) => <li key={a}>{a}</li>)}</ul>
+                <ul className="font-mono text-[11px] text-slate-600">{p.mcpTools.map((a) => <li key={a}>{a}</li>)}</ul>
               </div>
             ))}
           </div>
@@ -199,7 +199,7 @@ function UserDetail({ user, onClose }: { user: AdminUser | null; onClose: () => 
               <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-xs">
                 {mine.map((a) => (
                   <li key={a.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
-                    <span className={cn(a.action.includes('denied') ? 'text-rose-600' : 'text-slate-700')}>{a.action}</span>
+                    <span className={cn('font-mono', a.action.includes('denied') ? 'text-rose-600' : 'text-slate-700')}>{a.action}</span>
                     <span className="shrink-0 text-slate-400">{dateTime(a.createdAt)}</span>
                   </li>
                 ))}
