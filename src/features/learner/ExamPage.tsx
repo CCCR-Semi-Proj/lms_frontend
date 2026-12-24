@@ -27,6 +27,7 @@ export function ExamPage() {
   if (current.data)
     return (
       <ExamRunning
+        key={current.data.examSessionId}
         session={current.data}
         runtime={virtualCam ? null : runtime}
         onSubmitted={(r, timedOut) => {
@@ -430,8 +431,30 @@ function SeatChip({ label, tone, onClick }: { label: string; tone: 'ok' | 'warn'
 /** 서버가 이미 끝낸 시험이면 제출 대신 결과를 받아 온다 (시간 초과로 서버가 닫았거나 다른 탭에서 제출한 경우) */
 const ENDED_CODES = new Set(['EXAM_EXPIRED', 'ALREADY_SUBMITTED'])
 
+function answerStorageKey(session: ExamSession) {
+  return `exam-answers:${session.userId}:${session.examSessionId}`
+}
+
+function readSavedAnswers(session: ExamSession): Record<string, number> {
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(answerStorageKey(session)) ?? '{}')
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {}
+    const answers: Record<string, number> = {}
+    for (const question of session.questions) {
+      const choice = (saved as Record<string, unknown>)[question.examQuestionId]
+      if (typeof choice === 'number' && Number.isInteger(choice) && choice >= 0 && choice < question.choices.length) {
+        answers[question.examQuestionId] = choice
+      }
+    }
+    return answers
+  } catch {
+    return {}
+  }
+}
+
 function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; runtime: EdgeSeatRuntime | null; onSubmitted: (r: ExamResult, timedOut: boolean) => void }) {
-  const [answers, setAnswers] = useState<Record<string, number>>({})
+  const [answers, setAnswers] = useState<Record<string, number>>(() => readSavedAnswers(session))
+  const [saveFailed, setSaveFailed] = useState(false)
   const [idx, setIdx] = useState(0)
   const qc = useQueryClient()
   const reporter = useSeatReporter(session.examSessionId, runtime)
@@ -464,6 +487,7 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
       }
     },
     onSuccess: (r) => {
+      try { sessionStorage.removeItem(answerStorageKey(session)) } catch { /* 저장소를 사용할 수 없어도 제출은 완료됐다 */ }
       qc.setQueryData(['exam-current'], null)
       qc.invalidateQueries({ queryKey: ['exam-current'] })
       qc.invalidateQueries({ queryKey: ['exam-history'] })
@@ -471,6 +495,17 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
       onSubmitted(r, timeUp)
     },
   })
+
+  const selectAnswer = (questionId: string, choice: number) => {
+    const next = { ...answers, [questionId]: choice }
+    setAnswers(next)
+    try {
+      sessionStorage.setItem(answerStorageKey(session), JSON.stringify(next))
+      setSaveFailed(false)
+    } catch {
+      setSaveFailed(true)
+    }
+  }
 
   // 시간이 끝나면 그때까지 고른 답안으로 한 번 자동 제출한다. 자리 확인 제한 중이어도 시험은 끝낸다
   const autoSubmittedRef = useRef(false)
@@ -497,6 +532,7 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
           </div>
         </div>
 
+        {saveFailed && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">답안을 브라우저에 저장하지 못했습니다. 새로고침하면 선택한 답안이 사라질 수 있습니다.</p>}
         {!timeUp && lock && <ErrorBox error={submit.error} />}
         {timeUp ? (
           <TimeUpCard pending={submit.isPending} error={submit.error} onRetry={() => submit.mutate()} answered={Object.keys(answers).length} total={session.questions.length} />
@@ -508,7 +544,7 @@ function ExamRunning({ session, runtime, onSubmitted }: { session: ExamSession; 
           <div className="mt-3 space-y-2">
             {q.choices.map((c, i) => (
               <label key={i} className={cn('flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm', answers[q.examQuestionId] === i ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50')}>
-                <input type="radio" checked={answers[q.examQuestionId] === i} onChange={() => setAnswers((a) => ({ ...a, [q.examQuestionId]: i }))} />
+                <input type="radio" checked={answers[q.examQuestionId] === i} onChange={() => selectAnswer(q.examQuestionId, i)} />
                 <span className="font-mono text-xs text-slate-400">{i + 1}</span> {c}
               </label>
             ))}
